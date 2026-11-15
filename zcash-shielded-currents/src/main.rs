@@ -887,24 +887,24 @@ async fn write_summary_md(
         })
         .count();
 
-    let s_in = metrics.iter().filter(|m| m.sapling < 0.0).count();
-    let s_out = metrics.iter().filter(|m| m.sapling > 0.0).count();
+    let s_in = metrics.iter().filter(|m| m.pool_type.contains("Sapling") && m.sapling < 0.0).count();
+    let s_out = metrics.iter().filter(|m| m.pool_type.contains("Sapling") && m.sapling > 0.0).count();
     let s_total = s_in + s_out;
     let s_pct = if total_txs > 0 {
         (s_total as f64 / total_txs as f64 * 100.0).round()
     } else {
         0.0
     };
-    let o_in = metrics.iter().filter(|m| m.orchard < 0.0).count();
-    let o_out = metrics.iter().filter(|m| m.orchard > 0.0).count();
+    let o_in = metrics.iter().filter(|m| m.pool_type.contains("Orchard") && m.orchard < 0.0).count();
+    let o_out = metrics.iter().filter(|m| m.pool_type.contains("Orchard") && m.orchard > 0.0).count();
     let o_total = o_in + o_out;
     let o_pct = if total_txs > 0 {
         (o_total as f64 / total_txs as f64 * 100.0).round()
     } else {
         0.0
     };
-    let i_in = metrics.iter().filter(|m| m.ironwood < 0.0).count();
-    let i_out = metrics.iter().filter(|m| m.ironwood > 0.0).count();
+    let i_in = metrics.iter().filter(|m| m.pool_type.contains("Ironwood") && m.ironwood < 0.0).count();
+    let i_out = metrics.iter().filter(|m| m.pool_type.contains("Ironwood") && m.ironwood > 0.0).count();
     let i_total = i_in + i_out;
     let i_pct = if total_txs > 0 {
         (i_total as f64 / total_txs as f64 * 100.0).round()
@@ -913,34 +913,34 @@ async fn write_summary_md(
     };
     let s_inflow: f64 = metrics
         .iter()
-        .filter(|m| m.sapling < 0.0)
+        .filter(|m| m.pool_type.contains("Sapling") && m.sapling < 0.0)
         .map(|m| m.sapling)
         .sum();
     let s_outflow: f64 = metrics
         .iter()
-        .filter(|m| m.sapling > 0.0)
+        .filter(|m| m.pool_type.contains("Sapling") && m.sapling > 0.0)
         .map(|m| m.sapling)
         .sum();
     let s_flow = s_outflow + s_inflow;
     let o_inflow: f64 = metrics
         .iter()
-        .filter(|m| m.orchard < 0.0)
+        .filter(|m| m.pool_type.contains("Orchard") && m.orchard < 0.0)
         .map(|m| m.orchard)
         .sum();
     let o_outflow: f64 = metrics
         .iter()
-        .filter(|m| m.orchard > 0.0)
+        .filter(|m| m.pool_type.contains("Orchard") && m.orchard > 0.0)
         .map(|m| m.orchard)
         .sum();
     let o_flow = o_outflow + o_inflow;
     let i_inflow: f64 = metrics
         .iter()
-        .filter(|m| m.ironwood < 0.0)
+        .filter(|m| m.pool_type.contains("Ironwood") && m.ironwood < 0.0)
         .map(|m| m.ironwood)
         .sum();
     let i_outflow: f64 = metrics
         .iter()
-        .filter(|m| m.ironwood > 0.0)
+        .filter(|m| m.pool_type.contains("Ironwood") && m.ironwood > 0.0)
         .map(|m| m.ironwood)
         .sum();
     let i_flow = i_outflow + i_inflow;
