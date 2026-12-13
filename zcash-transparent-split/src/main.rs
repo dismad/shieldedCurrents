@@ -3,6 +3,7 @@ use base64::Engine;
 use clap::Parser;
 use reqwest::header;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
@@ -62,6 +63,9 @@ struct Point {
     pq_outputs_seen: u64,
     pq_inputs_seen: u64,
 }
+
+/// Key for a PQ output: (txid, n)
+type PqOutKey = (String, u64);
 
 fn auto_detect_cookie() -> Option<PathBuf> {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/root".to_string());
@@ -124,24 +128,68 @@ async fn rpc<T: for<'de> Deserialize<'de>>(
     resp.result.context("no result in RPC response")
 }
 
-fn sum_list(tx: &serde_json::Value, key: &str) -> (i64, u64) {
-    let Some(list) = tx.get(key).and_then(|v| v.as_array()) else {
-        return (0, 0);
-    };
+fn extract_zat(item: &serde_json::Value) -> i64 {
+    if let Some(z) = item.get("valueZat").and_then(|v| v.as_i64()) {
+        return z;
+    }
+    if let Some(val) = item.get("value").and_then(|v| v.as_f64()) {
+        return (val * 100_000_000.0).round() as i64;
+    }
+    0
+}
 
-    let mut zat = 0i64;
-    let mut count = 0u64;
+/// Process a transaction: record new pqvout values, resolve pqvin spends.
+/// Returns (created_zat, spent_zat, created_count, spent_count).
+fn process_tx(
+    tx: &serde_json::Value,
+    utxos: &mut HashMap<PqOutKey, i64>,
+) -> (i64, i64, u64, u64) {
+    let txid = tx
+        .get("txid")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
 
-    for item in list {
-        count += 1;
-        if let Some(z) = item.get("valueZat").and_then(|v| v.as_i64()) {
-            zat += z;
-        } else if let Some(val) = item.get("value").and_then(|v| v.as_f64()) {
-            zat += (val * 100_000_000.0).round() as i64;
+    let mut created_zat = 0i64;
+    let mut spent_zat = 0i64;
+    let mut created_count = 0u64;
+    let mut spent_count = 0u64;
+
+    // Record new PQ outputs
+    if let Some(pqvouts) = tx.get("pqvout").and_then(|v| v.as_array()) {
+        for pq in pqvouts {
+            let n = pq.get("n").and_then(|v| v.as_u64()).unwrap_or(0);
+            let zat = extract_zat(pq);
+            if zat > 0 {
+                utxos.insert((txid.clone(), n), zat);
+                created_zat += zat;
+                created_count += 1;
+            }
         }
     }
 
-    (zat, count)
+    // Resolve spends against previously recorded outputs
+    if let Some(pqvins) = tx.get("pqvin").and_then(|v| v.as_array()) {
+        for pq in pqvins {
+            let prev_txid = pq
+                .get("txid")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let prev_n = pq.get("vout").and_then(|v| v.as_u64()).unwrap_or(0);
+
+            if let Some(zat) = utxos.remove(&(prev_txid, prev_n)) {
+                spent_zat += zat;
+                spent_count += 1;
+            } else {
+                // Spend of an output we didn't see (outside scan range or missing).
+                // Count the input but cannot subtract value.
+                spent_count += 1;
+            }
+        }
+    }
+
+    (created_zat, spent_zat, created_count, spent_count)
 }
 
 async fn fetch_transparent_total(
@@ -204,6 +252,7 @@ async fn main() -> Result<()> {
     );
 
     let mut points: Vec<Point> = Vec::new();
+    let mut utxos: HashMap<PqOutKey, i64> = HashMap::new();
 
     let mut pq_created_zat: i64 = 0;
     let mut pq_spent_zat: i64 = 0;
@@ -225,8 +274,7 @@ async fn main() -> Result<()> {
 
         if let Some(txs) = block.get("tx").and_then(|t| t.as_array()) {
             for tx in txs {
-                let (c_zat, c_count) = sum_list(tx, "pqvout");
-                let (s_zat, s_count) = sum_list(tx, "pqvin");
+                let (c_zat, s_zat, c_count, s_count) = process_tx(tx, &mut utxos);
                 pq_created_zat += c_zat;
                 pq_spent_zat += s_zat;
                 pq_outputs_seen += c_count;
@@ -234,7 +282,6 @@ async fn main() -> Result<()> {
             }
         }
 
-        // Emit a point at step boundaries and at the final height
         if (height - from) % step == 0 || height == to {
             let transparent_total = fetch_transparent_total(&client, &args.rpc_url, height).await?;
             let pq_created = pq_created_zat as f64 / 100_000_000.0;
