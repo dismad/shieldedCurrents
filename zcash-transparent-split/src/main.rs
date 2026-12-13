@@ -48,6 +48,10 @@ struct Args {
     /// Verbosity for getblock
     #[arg(long, default_value_t = 2)]
     verbosity: u8,
+
+    /// Concurrent getblock requests
+    #[arg(long, default_value_t = 16)]
+    concurrency: usize,
 }
 
 #[derive(Deserialize)]
@@ -315,64 +319,78 @@ async fn main() -> Result<()> {
     let mut pq_outputs_seen = state.pq_outputs_seen;
     let mut pq_inputs_seen = state.pq_inputs_seen;
 
-    for height in from..=to {
-        if args.nu8_height > 0 && height < args.nu8_height {
-            continue;
-        }
+    let heights: Vec<u64> = (from..=to)
+        .filter(|&h| args.nu8_height == 0 || h >= args.nu8_height)
+        .collect();
 
-        let block: serde_json::Value = rpc(
-            &client,
-            &args.rpc_url,
-            "getblock",
-            serde_json::json!([height.to_string(), args.verbosity]),
-        )
-        .await?;
-
-        if let Some(txs) = block.get("tx").and_then(|t| t.as_array()) {
-            for tx in txs {
-                let (c_zat, s_zat, c_count, s_count) = process_tx(tx, &mut utxos);
-                pq_created_zat += c_zat;
-                pq_spent_zat += s_zat;
-                pq_outputs_seen += c_count;
-                pq_inputs_seen += s_count;
+    let concurrency = args.concurrency.max(1);
+    for chunk in heights.chunks(concurrency) {
+        let futs = chunk.iter().map(|&height| {
+            let client = client.clone();
+            let url = args.rpc_url.clone();
+            let verbosity = args.verbosity;
+            async move {
+                let block: serde_json::Value = rpc(
+                    &client,
+                    &url,
+                    "getblock",
+                    serde_json::json!([height.to_string(), verbosity]),
+                )
+                .await?;
+                Ok::<_, anyhow::Error>((height, block))
             }
-        }
+        });
 
-        if (height - from) % step == 0 || height == to {
-            let transparent_total = fetch_transparent_total(&client, &args.rpc_url, height).await?;
-            let pq_created = pq_created_zat as f64 / 100_000_000.0;
-            let pq_spent = pq_spent_zat as f64 / 100_000_000.0;
-            let pq_net = (pq_created - pq_spent).max(0.0);
-            let classic = (transparent_total - pq_net).max(0.0);
+        let mut results = futures::future::try_join_all(futs).await?;
+        results.sort_by_key(|(h, _)| *h);
 
-            let close = block
-                .get("time")
-                .and_then(|t| t.as_i64())
-                .map(|unix| {
-                    chrono::DateTime::from_timestamp(unix, 0)
-                        .map(|dt| dt.format("%m/%d/%Y").to_string())
-                        .unwrap_or_else(|| "unknown".to_string())
-                })
-                .unwrap_or_else(|| "unknown".to_string());
+        for (height, block) in results {
+            if let Some(txs) = block.get("tx").and_then(|t| t.as_array()) {
+                for tx in txs {
+                    let (c_zat, s_zat, c_count, s_count) = process_tx(tx, &mut utxos);
+                    pq_created_zat += c_zat;
+                    pq_spent_zat += s_zat;
+                    pq_outputs_seen += c_count;
+                    pq_inputs_seen += s_count;
+                }
+            }
 
-            let point = Point {
-                height,
-                close,
-                transparent_total_zec: transparent_total,
-                classic_zec: classic,
-                pq_zec: pq_net,
-                pq_created_zec: pq_created,
-                pq_spent_zec: pq_spent,
-                pq_outputs_seen,
-                pq_inputs_seen,
-            };
+            if (height - from) % step == 0 || height == to {
+                let transparent_total = fetch_transparent_total(&client, &args.rpc_url, height).await?;
+                let pq_created = pq_created_zat as f64 / 100_000_000.0;
+                let pq_spent = pq_spent_zat as f64 / 100_000_000.0;
+                let pq_net = (pq_created - pq_spent).max(0.0);
+                let classic = (transparent_total - pq_net).max(0.0);
 
-            println!(
-                "  height {} | classic {:.4} | pq {:.4} (created {:.4} spent {:.4})",
-                height, classic, pq_net, pq_created, pq_spent
-            );
+                let close = block
+                    .get("time")
+                    .and_then(|t| t.as_i64())
+                    .map(|unix| {
+                        chrono::DateTime::from_timestamp(unix, 0)
+                            .map(|dt| dt.format("%m/%d/%Y").to_string())
+                            .unwrap_or_else(|| "unknown".to_string())
+                    })
+                    .unwrap_or_else(|| "unknown".to_string());
 
-            points.push(point);
+                let point = Point {
+                    height,
+                    close,
+                    transparent_total_zec: transparent_total,
+                    classic_zec: classic,
+                    pq_zec: pq_net,
+                    pq_created_zec: pq_created,
+                    pq_spent_zec: pq_spent,
+                    pq_outputs_seen,
+                    pq_inputs_seen,
+                };
+
+                println!(
+                    "  height {} | classic {:.4} | pq {:.4} (created {:.4} spent {:.4})",
+                    height, classic, pq_net, pq_created, pq_spent
+                );
+
+                points.push(point);
+            }
         }
     }
 
