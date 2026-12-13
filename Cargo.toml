@@ -6,7 +6,8 @@ members = [
     "zcash-shielded-currents",
     "zcash-supply-history",
     "zcash-tx-fee",
-    "zcash-pool-supply", 
+    "zcash-pool-supply",
+    "zcash-transparent-split",
 ]
 
 [workspace.package]
