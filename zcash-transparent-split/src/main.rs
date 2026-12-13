@@ -55,6 +55,7 @@ struct RpcResponse<T> {
 #[derive(Serialize, Clone)]
 struct Point {
     height: u64,
+    close: String,
     transparent_total_zec: f64,
     classic_zec: f64,
     pq_zec: f64,
@@ -289,8 +290,19 @@ async fn main() -> Result<()> {
             let pq_net = (pq_created - pq_spent).max(0.0);
             let classic = (transparent_total - pq_net).max(0.0);
 
+            let close = block
+                .get("time")
+                .and_then(|t| t.as_i64())
+                .map(|unix| {
+                    chrono::DateTime::from_timestamp(unix, 0)
+                        .map(|dt| dt.format("%m/%d/%Y").to_string())
+                        .unwrap_or_else(|| "unknown".to_string())
+                })
+                .unwrap_or_else(|| "unknown".to_string());
+
             let point = Point {
                 height,
+                close,
                 transparent_total_zec: transparent_total,
                 classic_zec: classic,
                 pq_zec: pq_net,
