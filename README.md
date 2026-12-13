@@ -53,8 +53,10 @@ Post-NU8, PQ outputs live in dedicated `pqvout` / `pqvin` fields (not regular `v
 - Resolves `pqvin` spends against prior `pqvout` values (net supply)
 - Subtracts net PQ from the transparent pool total for classic T
 - Emits `close` dates (`MM/DD/YYYY`) from block time for dashboard use
+- Fetches blocks concurrently (`--concurrency`, default 16)
+- Writes a state file so later runs only scan new blocks
 
-### Example (testnet)
+### First run (testnet)
 
 ```bash
 cargo build --release -p zcash-transparent-split
@@ -64,12 +66,28 @@ cargo build --release -p zcash-transparent-split
   --nu8-height 4726000 \
   --from 4726000 \
   --step 100 \
+  --concurrency 32 \
   -o transparent_split_series.json
 ```
 
+This writes both the series and `transparent_split_state.json` (last height, counters, PQ UTXO map). With concurrency 32 the first scan is about 30–40 seconds on a local node.
+
+### Later updates
+
+Leave `--from` off so it resumes from the state file:
+
+```bash
+./target/release/zcash-transparent-split \
+  --rpc-url http://127.0.0.1:18232 \
+  --nu8-height 4726000 \
+  -o transparent_split_series.json
+```
+
+Only new blocks are scanned. The series JSON shape is unchanged.
+
 Output is a JSON array of points with `height`, `close`, `transparent_total_zec`, `classic_zec`, `pq_zec`, `pq_created_zec`, `pq_spent_zec`, and output/input counts.
 
-Mainnet NU8 is not active yet. Use `--nu8-height` once the mainnet activation height is known.
+Mainnet NU8 is not active yet. Use `--nu8-height` once the mainnet activation height is known. Keep the state file next to the series JSON.
 
 ## Quick Start
 
