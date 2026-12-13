@@ -9,18 +9,18 @@ use std::path::PathBuf;
 #[command(
     author,
     version,
-    about = "Classic T-address vs PQ/TU transparent supply split for Zcash"
+    about = "Classic T vs PQ transparent supply split (net of spends) with time series"
 )]
 struct Args {
-    /// RPC URL. URL credentials work but cookie takes precedence.
+    /// RPC URL
     #[arg(long, env = "RPC_URL", default_value = "http://127.0.0.1:8232")]
     rpc_url: String,
 
-    /// Path to .cookie file. If omitted, auto-detection is used.
+    /// Path to .cookie file. Auto-detected if omitted.
     #[arg(long)]
     cookie_file: Option<PathBuf>,
 
-    /// Scan from this height (0 = tip only)
+    /// Scan from this height
     #[arg(long, default_value_t = 0)]
     from: u64,
 
@@ -28,15 +28,19 @@ struct Args {
     #[arg(long, default_value_t = 0)]
     to: u64,
 
-    /// NU8 activation height. Below this everything is treated as classic.
+    /// NU8 activation height
     #[arg(long, default_value_t = 0)]
     nu8_height: u64,
+
+    /// Emit a series point every N blocks
+    #[arg(long, default_value_t = 100)]
+    step: u64,
 
     /// Output JSON path
     #[arg(short, long, default_value = "transparent_split.json")]
     output: String,
 
-    /// Verbosity for getblock when scanning (2 recommended)
+    /// Verbosity for getblock
     #[arg(long, default_value_t = 2)]
     verbosity: u8,
 }
@@ -47,16 +51,16 @@ struct RpcResponse<T> {
     error: Option<serde_json::Value>,
 }
 
-#[derive(Serialize)]
-struct Split {
+#[derive(Serialize, Clone)]
+struct Point {
     height: u64,
     transparent_total_zec: f64,
     classic_zec: f64,
     pq_zec: f64,
-    scanned_from: u64,
-    scanned_to: u64,
+    pq_created_zec: f64,
+    pq_spent_zec: f64,
     pq_outputs_seen: u64,
-    note: String,
+    pq_inputs_seen: u64,
 }
 
 fn auto_detect_cookie() -> Option<PathBuf> {
@@ -120,21 +124,19 @@ async fn rpc<T: for<'de> Deserialize<'de>>(
     resp.result.context("no result in RPC response")
 }
 
-/// Sum value of PQ outputs from a transaction's pqvout list.
-/// Returns (zatoshis, count).
-fn sum_pqvout(tx: &serde_json::Value) -> (i64, u64) {
-    let Some(pqvouts) = tx.get("pqvout").and_then(|v| v.as_array()) else {
+fn sum_list(tx: &serde_json::Value, key: &str) -> (i64, u64) {
+    let Some(list) = tx.get(key).and_then(|v| v.as_array()) else {
         return (0, 0);
     };
 
     let mut zat = 0i64;
     let mut count = 0u64;
 
-    for pq in pqvouts {
+    for item in list {
         count += 1;
-        if let Some(z) = pq.get("valueZat").and_then(|v| v.as_i64()) {
+        if let Some(z) = item.get("valueZat").and_then(|v| v.as_i64()) {
             zat += z;
-        } else if let Some(val) = pq.get("value").and_then(|v| v.as_f64()) {
+        } else if let Some(val) = item.get("value").and_then(|v| v.as_f64()) {
             zat += (val * 100_000_000.0).round() as i64;
         }
     }
@@ -194,70 +196,76 @@ async fn main() -> Result<()> {
 
     let from = if args.from == 0 { tip } else { args.from };
     let to = if args.to == 0 { tip } else { args.to.min(tip) };
+    let step = args.step.max(1);
 
     println!(
-        "Tip: {} | scanning {}..={} | NU8 height: {}",
-        tip, from, to, args.nu8_height
+        "Tip: {} | scanning {}..={} step {} | NU8: {}",
+        tip, from, to, step, args.nu8_height
     );
 
-    let transparent_total = fetch_transparent_total(&client, &args.rpc_url, tip).await?;
+    let mut points: Vec<Point> = Vec::new();
 
-    let mut pq_zat: i64 = 0;
+    let mut pq_created_zat: i64 = 0;
+    let mut pq_spent_zat: i64 = 0;
     let mut pq_outputs_seen: u64 = 0;
+    let mut pq_inputs_seen: u64 = 0;
 
-    if from <= to {
-        for height in from..=to {
-            if args.nu8_height > 0 && height < args.nu8_height {
-                continue;
+    for height in from..=to {
+        if args.nu8_height > 0 && height < args.nu8_height {
+            continue;
+        }
+
+        let block: serde_json::Value = rpc(
+            &client,
+            &args.rpc_url,
+            "getblock",
+            serde_json::json!([height.to_string(), args.verbosity]),
+        )
+        .await?;
+
+        if let Some(txs) = block.get("tx").and_then(|t| t.as_array()) {
+            for tx in txs {
+                let (c_zat, c_count) = sum_list(tx, "pqvout");
+                let (s_zat, s_count) = sum_list(tx, "pqvin");
+                pq_created_zat += c_zat;
+                pq_spent_zat += s_zat;
+                pq_outputs_seen += c_count;
+                pq_inputs_seen += s_count;
             }
+        }
 
-            let block: serde_json::Value = rpc(
-                &client,
-                &args.rpc_url,
-                "getblock",
-                serde_json::json!([height.to_string(), args.verbosity]),
-            )
-            .await?;
+        // Emit a point at step boundaries and at the final height
+        if (height - from) % step == 0 || height == to {
+            let transparent_total = fetch_transparent_total(&client, &args.rpc_url, height).await?;
+            let pq_created = pq_created_zat as f64 / 100_000_000.0;
+            let pq_spent = pq_spent_zat as f64 / 100_000_000.0;
+            let pq_net = (pq_created - pq_spent).max(0.0);
+            let classic = (transparent_total - pq_net).max(0.0);
 
-            let Some(txs) = block.get("tx").and_then(|t| t.as_array()) else {
-                continue;
+            let point = Point {
+                height,
+                transparent_total_zec: transparent_total,
+                classic_zec: classic,
+                pq_zec: pq_net,
+                pq_created_zec: pq_created,
+                pq_spent_zec: pq_spent,
+                pq_outputs_seen,
+                pq_inputs_seen,
             };
 
-            for tx in txs {
-                let (zat, count) = sum_pqvout(tx);
-                pq_zat += zat;
-                pq_outputs_seen += count;
-            }
+            println!(
+                "  height {} | classic {:.4} | pq {:.4} (created {:.4} spent {:.4})",
+                height, classic, pq_net, pq_created, pq_spent
+            );
 
-            if height % 100 == 0 {
-                println!("  scanned height {} (pq so far: {} ZEC)", height, pq_zat as f64 / 100_000_000.0);
-            }
+            points.push(point);
         }
     }
 
-    let pq_zec = pq_zat as f64 / 100_000_000.0;
-    let classic_zec = (transparent_total - pq_zec).max(0.0);
-
-    let split = Split {
-        height: tip,
-        transparent_total_zec: transparent_total,
-        classic_zec,
-        pq_zec,
-        scanned_from: from,
-        scanned_to: to,
-        pq_outputs_seen,
-        note: if pq_outputs_seen == 0 {
-            "No pqvout entries found in the scanned range.".into()
-        } else {
-            "pq_zec is the sum of all pqvout values created in the scanned range (not yet net of spends).".into()
-        },
-    };
-
-    let json = serde_json::to_string_pretty(&split)?;
+    let json = serde_json::to_string_pretty(&points)?;
     std::fs::write(&args.output, &json)?;
 
-    println!("\n{}", json);
-    println!("Wrote {}", args.output);
+    println!("\nWrote {} points to {}", points.len(), args.output);
 
     Ok(())
 }
