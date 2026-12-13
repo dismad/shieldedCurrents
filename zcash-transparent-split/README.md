@@ -2,12 +2,9 @@
 
 Classic T-address vs PQ/TU transparent supply split.
 
-This tool sits next to `zcash-pool-supply`. It reads the total transparent
-value from `valuePools` and optionally classifies outputs after NU8.
+Reads total transparent from `valuePools`. Sums `pqvout` entries (ZIP 273) from post-NU8 blocks.
 
 ## Build
-
-From the workspace root:
 
 ```bash
 cargo build --release -p zcash-transparent-split
@@ -16,13 +13,13 @@ cargo build --release -p zcash-transparent-split
 ## Usage
 
 ```bash
-# Tip only (fast, no classification)
+# Tip only
 ./target/release/zcash-transparent-split \
-  --rpc-url http://127.0.0.1:8232
+  --rpc-url http://127.0.0.1:18232
 
-# With NU8 height (enable classification)
+# Full scan from NU8
 ./target/release/zcash-transparent-split \
-  --rpc-url http://127.0.0.1:8232 \
+  --rpc-url http://127.0.0.1:18232 \
   --nu8-height 4726000 \
   --from 4726000 \
   -o transparent_split.json
@@ -30,8 +27,6 @@ cargo build --release -p zcash-transparent-split
 
 ## Notes
 
-- Pre-NU8 everything is classic.
-- The PQ detector in `is_pq_output` is a stub. Update it once you have a
-  real post-NU8 `getblock` verbosity 2 sample from Zebra.
-- For a production dashboard you will eventually want a running accumulator
-  or UTXO-set walk instead of re-scanning a range every time.
+- PQ value currently comes from summing `pqvout` created in the scanned range.
+- Does not yet subtract `pqvin` spends. For a true unspent total you will want a running accumulator or UTXO classification.
+- Classic = total transparent − PQ (clamped to 0).

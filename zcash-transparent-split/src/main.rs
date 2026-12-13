@@ -120,38 +120,26 @@ async fn rpc<T: for<'de> Deserialize<'de>>(
     resp.result.context("no result in RPC response")
 }
 
-/// Classify a transparent output as PQ/TU.
-///
-/// This is intentionally conservative. Update the heuristics once you have
-/// a real post-NU8 getblock verbosity 2 sample from Zebra that contains a
-/// PQ transparent output.
-fn is_pq_output(vout: &serde_json::Value, height: u64, nu8_height: u64) -> bool {
-    if nu8_height == 0 || height < nu8_height {
-        return false;
-    }
-
-    let Some(script) = vout.get("scriptPubKey") else {
-        return false;
+/// Sum value of PQ outputs from a transaction's pqvout list.
+/// Returns (zatoshis, count).
+fn sum_pqvout(tx: &serde_json::Value) -> (i64, u64) {
+    let Some(pqvouts) = tx.get("pqvout").and_then(|v| v.as_array()) else {
+        return (0, 0);
     };
 
-    // Common places Zebra exposes type information
-    if let Some(ty) = script.get("type").and_then(|t| t.as_str()) {
-        let ty_lower = ty.to_ascii_lowercase();
-        if ty_lower.contains("pq")
-            || ty_lower.contains("tu")
-            || ty_lower.contains("bonsai")
-            || ty_lower == "witness_v1_taproot"
-        {
-            return true;
+    let mut zat = 0i64;
+    let mut count = 0u64;
+
+    for pq in pqvouts {
+        count += 1;
+        if let Some(z) = pq.get("valueZat").and_then(|v| v.as_i64()) {
+            zat += z;
+        } else if let Some(val) = pq.get("value").and_then(|v| v.as_f64()) {
+            zat += (val * 100_000_000.0).round() as i64;
         }
     }
 
-    // Fallback: look for an explicit marker field if Zebra adds one
-    if vout.get("pq").is_some() || vout.get("tu").is_some() || script.get("pq").is_some() {
-        return true;
-    }
-
-    false
+    (zat, count)
 }
 
 async fn fetch_transparent_total(
@@ -217,8 +205,7 @@ async fn main() -> Result<()> {
     let mut pq_zat: i64 = 0;
     let mut pq_outputs_seen: u64 = 0;
 
-    // Range scan (optional). For tip-only this is a no-op.
-    if from < to || args.nu8_height > 0 {
+    if from <= to {
         for height in from..=to {
             if args.nu8_height > 0 && height < args.nu8_height {
                 continue;
@@ -237,24 +224,13 @@ async fn main() -> Result<()> {
             };
 
             for tx in txs {
-                let Some(vouts) = tx.get("vout").and_then(|v| v.as_array()) else {
-                    continue;
-                };
-
-                for vout in vouts {
-                    if is_pq_output(vout, height, args.nu8_height) {
-                        pq_outputs_seen += 1;
-                        if let Some(val) = vout.get("value").and_then(|v| v.as_f64()) {
-                            pq_zat += (val * 100_000_000.0).round() as i64;
-                        } else if let Some(zat) = vout.get("valueZat").and_then(|v| v.as_i64()) {
-                            pq_zat += zat;
-                        }
-                    }
-                }
+                let (zat, count) = sum_pqvout(tx);
+                pq_zat += zat;
+                pq_outputs_seen += count;
             }
 
             if height % 100 == 0 {
-                println!("  scanned height {}", height);
+                println!("  scanned height {} (pq so far: {} ZEC)", height, pq_zat as f64 / 100_000_000.0);
             }
         }
     }
@@ -270,12 +246,10 @@ async fn main() -> Result<()> {
         scanned_from: from,
         scanned_to: to,
         pq_outputs_seen,
-        note: if args.nu8_height == 0 {
-            "NU8 height not set. All transparent treated as classic. Set --nu8-height to enable classification.".into()
-        } else if pq_outputs_seen == 0 {
-            "No PQ outputs matched the current detector. Tune is_pq_output() with a real post-NU8 getblock sample.".into()
+        note: if pq_outputs_seen == 0 {
+            "No pqvout entries found in the scanned range.".into()
         } else {
-            "PQ value is the sum of matched outputs in the scanned range (not yet UTXO-set accurate).".into()
+            "pq_zec is the sum of all pqvout values created in the scanned range (not yet net of spends).".into()
         },
     };
 
