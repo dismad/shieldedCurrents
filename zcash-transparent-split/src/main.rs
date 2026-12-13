@@ -41,6 +41,10 @@ struct Args {
     #[arg(short, long, default_value = "transparent_split.json")]
     output: String,
 
+    /// State file for incremental runs (UTXO map + counters + last height)
+    #[arg(long, default_value = "transparent_split_state.json")]
+    state: String,
+
     /// Verbosity for getblock
     #[arg(long, default_value_t = 2)]
     verbosity: u8,
@@ -52,7 +56,7 @@ struct RpcResponse<T> {
     error: Option<serde_json::Value>,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Deserialize, Clone)]
 struct Point {
     height: u64,
     close: String,
@@ -67,6 +71,37 @@ struct Point {
 
 /// Key for a PQ output: (txid, n)
 type PqOutKey = (String, u64);
+
+#[derive(Serialize, Deserialize, Default)]
+struct State {
+    last_height: u64,
+    pq_created_zat: i64,
+    pq_spent_zat: i64,
+    pq_outputs_seen: u64,
+    pq_inputs_seen: u64,
+    /// "txid:n" -> value_zat
+    utxos: HashMap<String, i64>,
+}
+
+fn load_state(path: &str) -> State {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_state(path: &str, state: &State) -> Result<()> {
+    let json = serde_json::to_string(state)?;
+    std::fs::write(path, json)?;
+    Ok(())
+}
+
+fn load_points(path: &str) -> Vec<Point> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
 
 fn auto_detect_cookie() -> Option<PathBuf> {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/root".to_string());
@@ -243,22 +278,42 @@ async fn main() -> Result<()> {
     )
     .await?;
 
-    let from = if args.from == 0 { tip } else { args.from };
+    let mut state = load_state(&args.state);
+    let mut points = load_points(&args.output);
+
+    let mut from = if args.from == 0 { tip } else { args.from };
+    if state.last_height > 0 && args.from == 0 {
+        from = state.last_height + 1;
+    }
+    if args.nu8_height > 0 {
+        from = from.max(args.nu8_height);
+    }
     let to = if args.to == 0 { tip } else { args.to.min(tip) };
     let step = args.step.max(1);
 
+    if from > to {
+        println!("Already up to date at height {}", state.last_height);
+        return Ok(());
+    }
+
     println!(
-        "Tip: {} | scanning {}..={} step {} | NU8: {}",
-        tip, from, to, step, args.nu8_height
+        "Tip: {} | scanning {}..={} step {} | NU8: {} | resumed from {}",
+        tip, from, to, step, args.nu8_height, state.last_height
     );
 
-    let mut points: Vec<Point> = Vec::new();
-    let mut utxos: HashMap<PqOutKey, i64> = HashMap::new();
+    let mut utxos: HashMap<PqOutKey, i64> = state
+        .utxos
+        .drain()
+        .filter_map(|(k, v)| {
+            let (txid, n) = k.split_once(':')?;
+            Some(((txid.to_string(), n.parse().ok()?), v))
+        })
+        .collect();
 
-    let mut pq_created_zat: i64 = 0;
-    let mut pq_spent_zat: i64 = 0;
-    let mut pq_outputs_seen: u64 = 0;
-    let mut pq_inputs_seen: u64 = 0;
+    let mut pq_created_zat = state.pq_created_zat;
+    let mut pq_spent_zat = state.pq_spent_zat;
+    let mut pq_outputs_seen = state.pq_outputs_seen;
+    let mut pq_inputs_seen = state.pq_inputs_seen;
 
     for height in from..=to {
         if args.nu8_height > 0 && height < args.nu8_height {
@@ -321,10 +376,23 @@ async fn main() -> Result<()> {
         }
     }
 
+    // Persist state for the next incremental run
+    state.last_height = to;
+    state.pq_created_zat = pq_created_zat;
+    state.pq_spent_zat = pq_spent_zat;
+    state.pq_outputs_seen = pq_outputs_seen;
+    state.pq_inputs_seen = pq_inputs_seen;
+    state.utxos = utxos
+        .into_iter()
+        .map(|((txid, n), zat)| (format!("{}:{}", txid, n), zat))
+        .collect();
+    save_state(&args.state, &state)?;
+
     let json = serde_json::to_string_pretty(&points)?;
     std::fs::write(&args.output, &json)?;
 
     println!("\nWrote {} points to {}", points.len(), args.output);
+    println!("State saved to {} (last height {})", args.state, to);
 
     Ok(())
 }
