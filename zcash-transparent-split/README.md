@@ -11,14 +11,23 @@ cargo build --release -p zcash-transparent-split
 ## Usage
 
 ```bash
-# Series every 100 blocks from NU8
+# Mainnet series every 100 blocks from NU8 (default)
 ./target/release/zcash-transparent-split \
-  --rpc-url http://127.0.0.1:18232 \
-  --nu8-height 4726000 \
-  --from 4726000 \
+  --rpc-url http://127.0.0.1:8232 \
   --step 100 \
   -o transparent_split_series.json
+
+# Testnet
+./target/release/zcash-transparent-split \
+  --rpc-url http://127.0.0.1:18232 \
+  --network testnet \
+  --step 100 \
+  -o transparent_split_testnet.json
 ```
+
+`--network` is `mainnet` (default) or `testnet`.  
+NU8 heights are hardcoded: mainnet `3685000`, testnet `4726000`.  
+Use `--nu8-height` only to override (rare).
 
 ## Output
 
@@ -27,7 +36,7 @@ JSON array of points:
 ```json
 [
   {
-    "height": 4726000,
+    "height": 3685000,
     "transparent_total_zec": ...,
     "classic_zec": ...,
     "pq_zec": ...,

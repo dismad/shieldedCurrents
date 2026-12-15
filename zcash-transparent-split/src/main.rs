@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+const NU8_MAINNET: u64 = 3_685_000;
+const NU8_TESTNET: u64 = 4_726_000;
+
 #[derive(Parser, Debug)]
 #[command(
     author,
@@ -29,9 +32,13 @@ struct Args {
     #[arg(long, default_value_t = 0)]
     to: u64,
 
-    /// NU8 activation height
-    #[arg(long, default_value_t = 0)]
-    nu8_height: u64,
+    /// Network (mainnet default). Sets the NU8 activation height.
+    #[arg(long, default_value = "mainnet", value_parser = ["mainnet", "testnet"])]
+    network: String,
+
+    /// Override NU8 height (rarely needed; normally derived from --network)
+    #[arg(long)]
+    nu8_height: Option<u64>,
 
     /// Emit a series point every N blocks
     #[arg(long, default_value_t = 100)]
@@ -285,12 +292,17 @@ async fn main() -> Result<()> {
     let mut state = load_state(&args.state);
     let mut points = load_points(&args.output);
 
+    let nu8_height = args.nu8_height.unwrap_or_else(|| match args.network.as_str() {
+        "testnet" => NU8_TESTNET,
+        _ => NU8_MAINNET,
+    });
+
     let mut from = if args.from == 0 { tip } else { args.from };
     if state.last_height > 0 && args.from == 0 {
         from = state.last_height + 1;
     }
-    if args.nu8_height > 0 {
-        from = from.max(args.nu8_height);
+    if nu8_height > 0 {
+        from = from.max(nu8_height);
     }
     let to = if args.to == 0 { tip } else { args.to.min(tip) };
     let step = args.step.max(1);
@@ -301,8 +313,8 @@ async fn main() -> Result<()> {
     }
 
     println!(
-        "Tip: {} | scanning {}..={} step {} | NU8: {} | resumed from {}",
-        tip, from, to, step, args.nu8_height, state.last_height
+        "Tip: {} | scanning {}..={} step {} | network: {} (NU8: {}) | resumed from {}",
+        tip, from, to, step, args.network, nu8_height, state.last_height
     );
 
     let mut utxos: HashMap<PqOutKey, i64> = state
@@ -320,7 +332,7 @@ async fn main() -> Result<()> {
     let mut pq_inputs_seen = state.pq_inputs_seen;
 
     let heights: Vec<u64> = (from..=to)
-        .filter(|&h| args.nu8_height == 0 || h >= args.nu8_height)
+        .filter(|&h| nu8_height == 0 || h >= nu8_height)
         .collect();
 
     let concurrency = args.concurrency.max(1);
