@@ -23,7 +23,7 @@ enum FeeSource {
 #[derive(Parser, Debug)]
 #[command(author, version, about, arg_required_else_help = true)]
 struct Args {
-    #[arg(long, default_value_t = 500)]
+    #[arg(long, default_value_t = 3456)]
     last: u32,
     #[arg(long)]
     diagnose: bool,
