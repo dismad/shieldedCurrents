@@ -25,7 +25,7 @@ struct Args {
     cookie_file: Option<PathBuf>,
 
     /// Scan from this height
-    #[arg(long, default_value_t = 0)]
+    #[arg(long, default_value_t = 3685000)]
     from: u64,
 
     /// Scan to this height (0 = tip)
