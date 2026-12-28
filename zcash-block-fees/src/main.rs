@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 
 mod fee;
 
+const NU7_HEIGHT: u32 = 3_543_405;
+
 #[derive(Parser, Debug)]
 #[command(author, version, about = "zcash-block-fees")]
 struct Args {
@@ -80,6 +82,10 @@ struct BlockEntry {
     date: String,
     block: u32,
     fees: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    miner_fees: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    nsm_contribution: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tx_count: Option<u32>,
 }
@@ -345,7 +351,7 @@ fn calculate_block_fees(
         let mut total = 0i64;
         let mut missing = 0usize;
         for tx in txs {
-            match fee::prevout_fee_zats(tx) {
+            match fee::fee_zats(tx) {
                 Some(fee) => total += fee,
                 None => missing += 1,
             }
@@ -521,10 +527,21 @@ fn write_pretty_json(
         } else {
             "unknown".to_string()
         };
+        let fees = s.total_fee_zats as f64 / 1e8;
+        let (miner_fees, nsm_contribution) = if b >= NU7_HEIGHT {
+            (
+                Some((fees * 0.4 * 1e8).round() / 1e8),
+                Some((fees * 0.6 * 1e8).round() / 1e8),
+            )
+        } else {
+            (None, None)
+        };
         data.push(BlockEntry {
             date: date_str,
             block: b,
-            fees: s.total_fee_zats as f64 / 1e8,
+            fees,
+            miner_fees,
+            nsm_contribution,
             tx_count: if include_tx_count {
                 Some(s.tx_count)
             } else {

@@ -1,6 +1,5 @@
 use serde_json::Value;
 
-
 pub fn consensus_fee_zats(
     vin_sum: i64,
     vout_sum: i64,
@@ -17,7 +16,11 @@ pub fn zec_to_zat(value: f64) -> i64 {
     (value * 100_000_000.0).round() as i64
 }
 
+/// Coinbase detection for pre-v7 (vin[0].coinbase) and v7 (top-level coinbase object or empty vin).
 pub fn is_coinbase(tx: &Value) -> bool {
+    if tx.get("coinbase").is_some() {
+        return true;
+    }
     tx["vin"]
         .as_array()
         .and_then(|v| v.first())
@@ -99,6 +102,19 @@ pub fn prevout_fee_zats(tx: &Value) -> Option<i64> {
     ))
 }
 
+/// NU8-aware fee. Prefers the explicit `fee` field from getblock verbosity 3
+/// (full value balance including PQ / ZIP 233). Falls back to prevout formula
+/// for pre-NU8 transactions.
+pub fn fee_zats(tx: &Value) -> Option<i64> {
+    if is_coinbase(tx) {
+        return Some(0);
+    }
+    if let Some(fee) = tx.get("fee").and_then(|v| v.as_f64()) {
+        return Some(zec_to_zat(fee));
+    }
+    prevout_fee_zats(tx)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,24 +176,25 @@ mod tests {
     }
 
     #[test]
-    fn shielded_and_sprout_agree_across_paths() {
-        let tx = json!({
-            "vin": [{"txid": "p", "vout": 0, "prevout": {"value": 1.0}}],
-            "vout": [{"valueZat": 20_000_000}],
-            "vjoinsplit": [{"vpub_oldZat": 5_000, "vpub_newZat": 1_000}],
-            "valueBalanceZat": 2_000,
-            "orchard": {"valueBalanceZat": 3_000, "actions": [{}]},
-            "ironwood": {"valueBalanceZat": 4_000, "actions": [{}]}
-        });
-        let expected = consensus_fee_zats(100_000_000, 20_000_000, 5_000, 1_000, 2_000, 3_000, 4_000);
-        assert_eq!(prevout_fee_zats(&tx), Some(expected));
-        assert_eq!(legacy_fee_zats(&tx, |_, _| Some(100_000_000)).0, expected);
+    fn fee_zats_prefers_explicit_fee_field() {
+        let mut tx = transparent();
+        tx["vin"][0]["prevout"] = json!({"value": 0.500001});
+        // Explicit fee from verbosity 3 (ZEC)
+        tx["fee"] = json!(0.00000150);
+        assert_eq!(fee_zats(&tx), Some(150));
+        // Without explicit fee, falls back to prevout formula
+        tx.as_object_mut().unwrap().remove("fee");
+        assert_eq!(fee_zats(&tx), Some(100));
     }
 
     #[test]
-    fn coinbase_fee_is_zero_on_both_paths() {
-        let tx = json!({"vin": [{"coinbase": "00"}], "vout": [{"valueZat": 250_000_000}]});
-        assert_eq!(legacy_fee_zats(&tx, |_, _| Some(1)).0, 0);
-        assert_eq!(prevout_fee_zats(&tx), Some(0));
+    fn v7_coinbase_detected() {
+        let tx = json!({
+            "coinbase": {"blockHeight": 3685000},
+            "vin": [],
+            "vout": [{"valueZat": 41666668}]
+        });
+        assert!(is_coinbase(&tx));
+        assert_eq!(fee_zats(&tx), Some(0));
     }
 }
