@@ -8,6 +8,7 @@ members = [
     "zcash-tx-fee",
     "zcash-pool-supply",
     "zcash-transparent-split",
+    "zcash-network-pulse",
 ]
 
 [workspace.package]

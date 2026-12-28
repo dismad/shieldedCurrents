@@ -959,6 +959,7 @@ async fn write_summary_md(
     let mut orchard = 0.0;
     let mut ironwood = 0.0;
     let mut lockbox = 0.0;
+    let mut fdldf = 0.0;
     for pool in value_pools {
         if let (Some(id), Some(val)) = (pool["id"].as_str(), pool["chainValue"].as_f64()) {
             match id {
@@ -968,12 +969,18 @@ async fn write_summary_md(
                 "orchard" => orchard = val,
                 "ironwood" => ironwood = val,
                 "lockbox" => lockbox = val,
+                "fdldf" => fdldf = val,
                 _ => {}
             }
         }
     }
+    let nsm = info.get("nsmValueBalance")
+        .or_else(|| info.get("nsm_value_balance"))
+        .and_then(|v| v.get("chainValue").and_then(|x| x.as_f64())
+            .or_else(|| v.as_f64()))
+        .unwrap_or(0.0);
     let total_chain = chain_supply;
-    let total_shielded = sprout + sapling + orchard + ironwood + lockbox;
+    let total_shielded = sprout + sapling + orchard + ironwood;
     let mut mixed_breakdown = String::from("Complete Mixed Transaction Breakdown:\n");
     for &(_, label, c) in &mixed_counts {
         mixed_breakdown.push_str(&format!(" {:<37} : {:>6}\n", label, c));
@@ -1041,6 +1048,8 @@ Total Sapling supply     : {sapling:.8}
 Total Orchard supply     : {orchard:.8}
 Total Ironwood supply    : {ironwood:.8}
 Total Lockbox supply     : {lockbox:.8}
+Total FDLDF supply       : {fdldf:.8}
+Total NSM                : {nsm:.8}
 ----------------------------------------
 Total Shielded supply    : {total_shielded:.8}
 \_-ZECHUB-_/
@@ -1085,6 +1094,8 @@ Total Shielded supply    : {total_shielded:.8}
         orchard = orchard,
         ironwood = ironwood,
         lockbox = lockbox,
+        fdldf = fdldf,
+        nsm = nsm,
         total_shielded = total_shielded,
         mixed_breakdown = mixed_breakdown,
         percentage_matrix = percentage_matrix
