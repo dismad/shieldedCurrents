@@ -18,6 +18,7 @@ NU8-ready for post-quantum transparent (PQ / TU) split tracking.
 | `zcash-supply-history` | Historical shielded supply tracking. |
 | `zcash-tx-fee` | Transaction fee analysis. |
 | `zcash-transparent-split` | Classic transparent (T) vs post-quantum transparent (PQ / TU) supply series from NU8 height. |
+| `zcash-network-pulse` | Era-aware time series for lockbox, NSM, difficulty, and network solps. Concurrent RPC, cookie-file auth. |
 
 ## Prerequisites
 
@@ -29,6 +30,7 @@ Node version depends on the tool:
 - `zcash-block-fees` and fee-enabled `zcash-shielded-currents` require **zebrad >= 7.0.0-rc.0**. The default fee path is `getblock` verbosity 3 (`--fee-source prevout`). A 6.x node does not return `vin.prevout` and those runs will fail.
 - `zcash-mempool-visualizer`, `zcash-supply-history`, and `zcash-tx-fee` still work with Zebra **>= 6.0.0**.
 - `zcash-transparent-split` works with any Zebra that returns `pqvout` / `pqvin` (NU8+).
+- `zcash-network-pulse` works with any Zebra that exposes `getblock`, `getnetworksolps`, and `getaddresstxids` (Zebra 6+).
 - `--fee-source legacy` keeps the old `getrawtransaction` input lookup. It runs on 6.x, and it is slower.
 
 Most tools expect a local Zebra instance. Check the cookie location. Fork and customize as needed.
@@ -89,6 +91,24 @@ Output is a JSON array of points with `height`, `close`, `transparent_total_zec`
 
 Mainnet NU8 is not active yet. Use `--nu8-height` once the mainnet activation height is known. Keep the state file next to the series JSON.
 
+## Network pulse (lockbox / NSM / difficulty / solps)
+
+`zcash-network-pulse` produces four era-aware time series for the ZecHub wiki dashboards:
+
+- `NEWlockbox.json` — lockbox, coinholders fund, fdldf (from NU6)
+- `NEWnsm.json` — NSM value balance (from NU7)
+- `NEWdifficulty.json` — difficulty
+- `NEWsolps.json` — network solps
+
+Sampling steps scale with block time (Blossom 150 s → 75 s, NU7 25 s) so calendar density stays even. Cookie-file auth is auto-detected (same locations as the other crates). Concurrency defaults to 16.
+
+```bash
+cargo build --release -p zcash-network-pulse
+./target/release/zcash-network-pulse
+# or
+./target/release/zcash-network-pulse --cookie-file /var/lib/zebrad-rpc/.cookie --concurrency 32
+```
+
 ## Quick Start
 
 ```bash
@@ -106,6 +126,7 @@ cargo run -p zcash-mempool-visualizer --release
 cargo run -p zcash-supply-history --release
 cargo run -p zcash-tx-fee --release
 cargo run -p zcash-transparent-split --release -- --help
+cargo run -p zcash-network-pulse --release -- --help
 ```
 
 Add `-- --help` after `--release` for each binary's flags.
@@ -131,6 +152,7 @@ shieldedCurrents/
 ├── Cargo.toml
 ├── zcash-block-fees/
 ├── zcash-mempool-visualizer/
+├── zcash-network-pulse/
 ├── zcash-shielded-currents/
 ├── zcash-supply-history/
 ├── zcash-tx-fee/
