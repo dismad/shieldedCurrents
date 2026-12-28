@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 mod fee;
 
+const BLOSSOM_HEIGHT: u32 = 653_600;
 const NU7_HEIGHT: u32 = 3_543_405;
 
 #[derive(Parser, Debug)]
@@ -31,6 +32,11 @@ struct Args {
     to: Option<String>,
     #[arg(long, default_value_t = 1)]
     step: u32,
+    #[arg(
+        long,
+        help = "Scale --step by era so time density stays even: pre-Blossom 2x coarser, NU7+ 3x denser"
+    )]
+    era_aware: bool,
     #[arg(short, long)]
     debug: bool,
     #[arg(short = 'q', long)]
@@ -182,9 +188,25 @@ fn determine_blocks(args: &Args, tip: u32) -> Result<Vec<u32>> {
     let mut h = from;
     while h <= to {
         v.push(h);
-        h = h.saturating_add(args.step);
+        let step = if args.era_aware {
+            era_step(h, args.step)
+        } else {
+            args.step
+        };
+        h = h.saturating_add(step);
     }
     Ok(v)
+}
+
+fn era_step(height: u32, base: u32) -> u32 {
+    // base is the Blossom-era (75s) step. Scale so time density stays similar.
+    if height < BLOSSOM_HEIGHT {
+        base.saturating_mul(2).max(1) // 150s blocks
+    } else if height < NU7_HEIGHT {
+        base.max(1) // 75s blocks
+    } else {
+        (base / 3).max(1) // 25s blocks
+    }
 }
 
 fn get_block_count(client: &Client, url: &str, user: &str, pass: &str) -> Result<u32> {
@@ -529,10 +551,7 @@ fn write_pretty_json(
         };
         let fees = s.total_fee_zats as f64 / 1e8;
         let (miner_fees, nsm_contribution) = if b >= NU7_HEIGHT {
-            (
-                Some((fees * 0.4 * 1e8).round() / 1e8),
-                Some((fees * 0.6 * 1e8).round() / 1e8),
-            )
+            (Some(fees * 0.4), Some(fees * 0.6))
         } else {
             (None, None)
         };
