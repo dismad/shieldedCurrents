@@ -99,6 +99,9 @@ struct RawTx {
     ironwood: Option<ShieldedPool>,
     #[serde(rename = "valueBalanceZat", default)]
     value_balance_zat: Option<i64>,
+    /// Present on v7 coinbase transactions (ZIP 248). Empty vin; data lives here.
+    #[serde(default)]
+    coinbase: Option<serde_json::Value>,
 }
 #[derive(Debug, Clone)]
 struct TxMetrics {
@@ -231,7 +234,9 @@ impl Rpc {
 fn detect_pools_and_values(
     tx: &RawTx,
 ) -> (String, bool, i64, i64, i64, i64, u32, u32, u32, u32, u32) {
-    let is_cb = tx.vin.first().and_then(|v| v.coinbase.as_deref()).is_some();
+    // Pre-v7: coinbase script in vin[0]. v7 (NU8+): top-level coinbase bundle, empty vin.
+    let is_cb = tx.coinbase.is_some()
+        || tx.vin.first().and_then(|v| v.coinbase.as_deref()).is_some();
     let mut pools = Vec::new();
     if tx.vin.iter().any(|v| v.txid.is_some()) || tx.vout.iter().any(|v| v.value_zat > 0) {
         pools.push("Transparent");
@@ -1346,6 +1351,7 @@ mod tests {
             } else {
                 None
             },
+            coinbase: None,
         }
     }
     #[test]
@@ -1355,6 +1361,16 @@ mod tests {
         assert_eq!(pool, "Coinbase");
         assert!(is_cb);
         assert_eq!(transfers, 0);
+    }
+    #[test]
+    fn test_detect_v7_coinbase() {
+        // v7 coinbase: empty vin, top-level coinbase bundle (ZIP 248).
+        let mut tx = make_test_tx(true, false, false, false, false, false, true, false);
+        tx.vin = vec![];
+        tx.coinbase = Some(serde_json::json!({"blockSubsidyZat": 312500000}));
+        let (pool, is_cb, _, _, _, _, _, _, _, _, _) = detect_pools_and_values(&tx);
+        assert_eq!(pool, "Coinbase");
+        assert!(is_cb);
     }
     #[test]
     fn test_detect_transparent() {
