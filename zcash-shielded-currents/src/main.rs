@@ -944,15 +944,23 @@ async fn write_summary_md(
         .map(|m| m.ironwood)
         .sum();
     let i_flow = i_outflow + i_inflow;
-    let info = rpc
-        .rpc::<Value>("getblockchaininfo", serde_json::json!([]))
-        .await?;
-    let chain_supply = info["chainSupply"]["chainValue"].as_f64().unwrap_or(0.0);
-    let value_pools = if let Some(pools) = info["valuePools"].as_array() {
-        pools
+    // Supply at the end of the scanned range, not the tip.
+    // getblock verbosity 1 returns valuePools and chainSupply for that height.
+    // Fall back to getblockchaininfo if the node does not provide them.
+    let block_info = rpc.get_block(end, 1).await.ok();
+    let info = if block_info
+        .as_ref()
+        .and_then(|b| b.get("valuePools"))
+        .and_then(|p| p.as_array())
+        .map(|a| !a.is_empty())
+        .unwrap_or(false)
+    {
+        block_info.expect("checked above")
     } else {
-        &vec![]
+        rpc.rpc::<Value>("getblockchaininfo", serde_json::json!([]))
+            .await?
     };
+    let chain_supply = info["chainSupply"]["chainValue"].as_f64().unwrap_or(0.0);
     let mut transparent = 0.0;
     let mut sprout = 0.0;
     let mut sapling = 0.0;
@@ -960,17 +968,19 @@ async fn write_summary_md(
     let mut ironwood = 0.0;
     let mut lockbox = 0.0;
     let mut fdldf = 0.0;
-    for pool in value_pools {
-        if let (Some(id), Some(val)) = (pool["id"].as_str(), pool["chainValue"].as_f64()) {
-            match id {
-                "transparent" => transparent = val,
-                "sprout" => sprout = val,
-                "sapling" => sapling = val,
-                "orchard" => orchard = val,
-                "ironwood" => ironwood = val,
-                "lockbox" => lockbox = val,
-                "fdldf" => fdldf = val,
-                _ => {}
+    if let Some(pools) = info["valuePools"].as_array() {
+        for pool in pools {
+            if let (Some(id), Some(val)) = (pool["id"].as_str(), pool["chainValue"].as_f64()) {
+                match id {
+                    "transparent" => transparent = val,
+                    "sprout" => sprout = val,
+                    "sapling" => sapling = val,
+                    "orchard" => orchard = val,
+                    "ironwood" => ironwood = val,
+                    "lockbox" => lockbox = val,
+                    "fdldf" => fdldf = val,
+                    _ => {}
+                }
             }
         }
     }
