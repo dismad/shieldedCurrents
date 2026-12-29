@@ -957,8 +957,15 @@ async fn write_summary_md(
     {
         block_info.expect("checked above")
     } else {
-        rpc.rpc::<Value>("getblockchaininfo", serde_json::json!([]))
-            .await?
+        let tip = rpc
+            .rpc::<Value>("getblockchaininfo", serde_json::json!([]))
+            .await?;
+        let tip_h = tip["blocks"].as_u64().unwrap_or(0);
+        eprintln!(
+            "WARNING: getblock({}, 1) had no valuePools; using tip {} from getblockchaininfo",
+            end, tip_h
+        );
+        tip
     };
     let chain_supply = info["chainSupply"]["chainValue"].as_f64().unwrap_or(0.0);
     let mut transparent = 0.0;
