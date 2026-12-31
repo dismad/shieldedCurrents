@@ -28,3 +28,17 @@ impl Network {
         }
     }
 }
+
+/// Scale a base step (Blossom-era 75s) so calendar density stays roughly even.
+/// pre-Blossom (150s) → denser, NU7+ (25s) → coarser.
+pub fn era_step(height: u32, base: u32) -> u32 {
+    let blossom = Network::Mainnet.blossom_height();
+    let nu7 = Network::Mainnet.nu7_height();
+    if height < blossom {
+        (base / 2).max(1)
+    } else if height < nu7 {
+        base.max(1)
+    } else {
+        (base.saturating_mul(3)).max(1)
+    }
+}
