@@ -1,4 +1,4 @@
-use zcash_common::Amount;
+use zcash_common::{Amount, Network};
 use anyhow::{Context, Result};
 use chrono::{TimeZone, Utc};
 use clap::Parser;
