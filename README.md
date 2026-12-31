@@ -37,6 +37,17 @@ Most tools expect a local Zebra instance. Check the cookie location. Fork and cu
 
 Ironwood (NU6.3) activates at height 3,428,143 (~2026-07-28). The node must be upgraded before that height.
 
+### Block fees
+
+`zcash-block-fees` supports `--era-aware`. When set, the sampling step is scaled by era so calendar density stays roughly even:
+
+- pre-Blossom (150 s blocks) → denser sampling
+- Blossom–NU7 (75 s) → base step
+- NU7+ (25 s) → coarser sampling
+
+Heights come from the shared `zcash-common` crate. Unknown fees are counted and reported, not silently zeroed.
+
+
 ## Fee path
 
 `zcash-block-fees` and `zcash-shielded-currents` no longer fetch parent transactions to price inputs. Verbosity 3 returns `vin.prevout.value`. A missing prevout is excluded from the fee total and counted, not stored as zero.
