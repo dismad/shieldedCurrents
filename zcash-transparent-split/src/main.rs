@@ -60,7 +60,7 @@ struct Args {
 
     /// Concurrent getblock requests
     #[arg(
-        long, default_value_t = 16,
+        long, default_value_t = 32,
         value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..)
     )]
     concurrency: usize,
