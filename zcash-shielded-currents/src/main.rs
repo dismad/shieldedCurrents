@@ -1,3 +1,4 @@
+use zcash_common::{Amount, Network};
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use clap::Parser;
@@ -445,12 +446,12 @@ async fn process_block(
                             time: tx.time.unwrap_or(block_time),
                             txid: tx.txid,
                             transfers,
-                            fee_zec: fee_zat as f64 / 100_000_000.0,
-                            value_out: (t_zat + s_zat + o_zat + i_zat) as f64 / 100_000_000.0,
-                            transparent: t_zat as f64 / 100_000_000.0,
-                            sapling: s_zat as f64 / 100_000_000.0,
-                            orchard: o_zat as f64 / 100_000_000.0,
-                            ironwood: i_zat as f64 / 100_000_000.0,
+                            fee_zec: Amount(fee_zat).to_zec(),
+                            value_out: Amount(t_zat + s_zat + o_zat + i_zat).to_zec(),
+                            transparent: Amount(t_zat).to_zec(),
+                            sapling: Amount(s_zat).to_zec(),
+                            orchard: Amount(o_zat).to_zec(),
+                            ironwood: Amount(i_zat).to_zec(),
                             pool_type,
                             is_coinbase: is_cb,
                             vout_count,
@@ -700,7 +701,7 @@ async fn time_fee_path(
     let fees = metrics
         .iter()
         .filter(|m| m.fee_known)
-        .map(|m| (m.fee_zec * 100_000_000.0).round() as i64)
+        .map(|m| Amount::from_zec(m.fee_zec).0)
         .sum();
     Ok((fees, metrics.len(), missing, started.elapsed().as_secs_f64()))
 }
