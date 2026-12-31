@@ -76,7 +76,7 @@ This writes both the series and `transparent_split_state.json` (last height, cou
 
 ### Later updates
 
-Leave `--from` off so it resumes from the state file:
+Leave `--from` off so it resumes from the state file. An explicit `--from` must be the block right after the saved height; overlapping ranges and gaps are rejected. To start over, use new `--state` and `--output` paths.
 
 ```bash
 ./target/release/zcash-transparent-split \

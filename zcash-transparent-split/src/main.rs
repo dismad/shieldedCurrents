@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use base64::Engine;
 use clap::Parser;
 use reqwest::header;
@@ -24,9 +24,10 @@ struct Args {
     #[arg(long)]
     cookie_file: Option<PathBuf>,
 
-    /// Scan from this height
-    #[arg(long, default_value_t = 3685000)]
-    from: u64,
+    /// Scan from this height. Defaults to the block after saved state, or the NU8 height.
+    /// 0 is treated as unset.
+    #[arg(long)]
+    from: Option<u64>,
 
     /// Scan to this height (0 = tip)
     #[arg(long, default_value_t = 0)]
@@ -274,6 +275,29 @@ async fn fetch_transparent_total(
     Ok(total)
 }
 
+fn resolve_start(from: Option<u64>, last_height: u64, nu8_height: u64) -> Result<u64> {
+    let from = from.filter(|&f| f != 0);
+    if last_height == 0 {
+        return Ok(from.unwrap_or(nu8_height).max(nu8_height));
+    }
+    let next = last_height + 1;
+    match from {
+        None => Ok(next),
+        Some(f) if f == next => Ok(next),
+        Some(f) if f <= last_height => bail!(
+            "--from {} overlaps saved state (scanned through {}). Omit --from to resume, or use new --state and --output paths to start over",
+            f,
+            last_height
+        ),
+        Some(f) => bail!(
+            "--from {} leaves a gap after saved state (scanned through {}). Omit --from to resume at {}",
+            f,
+            last_height,
+            next
+        ),
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
@@ -297,13 +321,7 @@ async fn main() -> Result<()> {
         _ => NU8_MAINNET,
     });
 
-    let mut from = if args.from == 0 { tip } else { args.from };
-    if state.last_height > 0 && args.from == 0 {
-        from = state.last_height + 1;
-    }
-    if nu8_height > 0 {
-        from = from.max(nu8_height);
-    }
+    let from = resolve_start(args.from, state.last_height, nu8_height)?;
     let to = if args.to == 0 { tip } else { args.to.min(tip) };
     let step = args.step.max(1);
 
@@ -425,4 +443,41 @@ async fn main() -> Result<()> {
     println!("State saved to {} (last height {})", args.state, to);
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NU8: u64 = NU8_MAINNET;
+
+    #[test]
+    fn from_is_unset_by_default() {
+        let args = Args::try_parse_from(["split"]).unwrap();
+        assert_eq!(args.from, None);
+    }
+
+    #[test]
+    fn fresh_run_starts_at_nu8() {
+        assert_eq!(resolve_start(None, 0, NU8).unwrap(), NU8);
+        assert_eq!(resolve_start(Some(0), 0, NU8).unwrap(), NU8);
+        assert_eq!(resolve_start(Some(100), 0, NU8).unwrap(), NU8);
+        assert_eq!(resolve_start(Some(NU8 + 50), 0, NU8).unwrap(), NU8 + 50);
+    }
+
+    #[test]
+    fn resumes_after_saved_state() {
+        let last = NU8 + 500;
+        assert_eq!(resolve_start(None, last, NU8).unwrap(), last + 1);
+        assert_eq!(resolve_start(Some(0), last, NU8).unwrap(), last + 1);
+        assert_eq!(resolve_start(Some(last + 1), last, NU8).unwrap(), last + 1);
+    }
+
+    #[test]
+    fn rejects_overlap_and_gaps() {
+        let last = NU8 + 500;
+        assert!(resolve_start(Some(NU8), last, NU8).is_err());
+        assert!(resolve_start(Some(last), last, NU8).is_err());
+        assert!(resolve_start(Some(last + 2), last, NU8).is_err());
+    }
 }
