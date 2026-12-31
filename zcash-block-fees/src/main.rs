@@ -1,4 +1,4 @@
-use zcash_common::{Amount, Network};
+use zcash_common::{Amount, Network, era_step};
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use clap::Parser;
@@ -17,8 +17,6 @@ use std::time::{Duration, Instant};
 
 mod fee;
 
-const BLOSSOM_HEIGHT: u32 = Network::Mainnet.blossom_height();
-const NU7_HEIGHT: u32 = Network::Mainnet.nu7_height();
 
 #[derive(Parser, Debug)]
 #[command(author, version, about = "zcash-block-fees")]
@@ -203,16 +201,6 @@ fn determine_blocks(args: &Args, tip: u32) -> Result<Vec<u32>> {
     Ok(v)
 }
 
-fn era_step(height: u32, base: u32) -> u32 {
-    // base is the Blossom-era (75s) step. Scale so time density stays similar.
-    if height < BLOSSOM_HEIGHT {
-        (base / 2).max(1) // 150s blocks
-    } else if height < NU7_HEIGHT {
-        base.max(1) // 75s blocks
-    } else {
-        base.saturating_mul(3).max(1) // 25s blocks
-    }
-}
 
 fn get_block_count(client: &Client, url: &str, user: &str, pass: &str) -> Result<u32> {
     let res = rpc_call(client, url, user, pass, "getblockcount", vec![])?;
@@ -550,7 +538,7 @@ fn build_entries(stats: &[BlockStats], date_format: &str, include_tx_count: bool
             "unknown".to_string()
         };
         let fees = Amount(s.total_fee_zats).to_zec();
-        let (miner_fees, nsm_contribution) = if b >= NU7_HEIGHT {
+        let (miner_fees, nsm_contribution) = if b >= Network::Mainnet.nu7_height() {
             (Some(fees * 0.4), Some(fees * 0.6))
         } else {
             (None, None)
@@ -699,10 +687,10 @@ mod tests {
     #[test]
     fn era_step_keeps_calendar_density() {
         let base = 120;
-        assert_eq!(era_step(BLOSSOM_HEIGHT - 1, base) * 150, base * 75);
-        assert_eq!(era_step(BLOSSOM_HEIGHT, base) * 75, base * 75);
-        assert_eq!(era_step(NU7_HEIGHT - 1, base) * 75, base * 75);
-        assert_eq!(era_step(NU7_HEIGHT, base) * 25, base * 75);
+        assert_eq!(era_step(Network::Mainnet.blossom_height() - 1, base) * 150, base * 75);
+        assert_eq!(era_step(Network::Mainnet.blossom_height(), base) * 75, base * 75);
+        assert_eq!(era_step(Network::Mainnet.nu7_height() - 1, base) * 75, base * 75);
+        assert_eq!(era_step(Network::Mainnet.nu7_height(), base) * 25, base * 75);
         assert_eq!(era_step(0, 1), 1);
     }
 
@@ -715,12 +703,12 @@ mod tests {
 
     #[test]
     fn entries_keep_their_height_after_a_gap() {
-        let stats = [stat(NU7_HEIGHT - 2, 100), stat(NU7_HEIGHT, 200)];
+        let stats = [stat(Network::Mainnet.nu7_height() - 2, 100), stat(Network::Mainnet.nu7_height(), 200)];
         let entries = build_entries(&stats, "%m/%d/%Y", true);
         assert_eq!(entries.len(), 2);
-        assert_eq!(entries[0].block, NU7_HEIGHT - 2);
+        assert_eq!(entries[0].block, Network::Mainnet.nu7_height() - 2);
         assert!(entries[0].nsm_contribution.is_none());
-        assert_eq!(entries[1].block, NU7_HEIGHT);
+        assert_eq!(entries[1].block, Network::Mainnet.nu7_height());
         assert!(entries[1].nsm_contribution.is_some());
     }
 

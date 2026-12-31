@@ -10,6 +10,7 @@ pub use tx::TxId;
 pub use amount::Amount;
 pub use error::Error;
 pub use network::Network;
+pub use network::era_step;
 
 #[cfg(test)]
 mod tests {
