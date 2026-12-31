@@ -4,20 +4,22 @@ A collection of Rust tools for analyzing Zcash shielded pool activity, transacti
 
 These tools were originally developed inside the [ZecHub wiki](https://github.com/ZecHub/zechub-wiki) and have been extracted into their own repository for easier use and maintenance.
 
-Ironwood-ready (NU6.3) as of 2026-07-23. Tracks Transparent / Sapling / Orchard / Ironwood pools.
+Ironwood-ready (NU6.3). Tracks Transparent / Sapling / Orchard / Ironwood pools.
 
 NU8-ready for post-quantum transparent (PQ / TU) split tracking.
+
+Shared constants (network heights, amount conversions, era-step scaling) live in the internal `zcash-common` crate. The individual tools depend on it; you do not need to interact with it directly.
 
 ## Tools
 
 | Crate | Description |
 | --- | --- |
-| `zcash-block-fees` | Block-level fee totals. Default path reads spent outputs from `getblock` verbosity 3. |
+| `zcash-block-fees` | Block-level fee totals. Default path reads spent outputs from `getblock` verbosity 3. Supports `--era-aware` sampling. |
 | `zcash-mempool-visualizer` | Visualize / inspect current mempool state. |
-| `zcash-shielded-currents` | Inflows, outflows, and current activity across Transparent / Sapling / Orchard / Ironwood. Fee-enabled runs use `getblock` verbosity 3. |
+| `zcash-shielded-currents` | Inflows, outflows, and current activity across Transparent / Sapling / Orchard / Ironwood. Fee-enabled runs use `getblock` verbosity 3. Classifies PQ (`pqvin`/`pqvout`) when present. |
 | `zcash-supply-history` | Historical shielded supply tracking. |
 | `zcash-tx-fee` | Transaction fee analysis. |
-| `zcash-transparent-split` | Classic transparent (T) vs post-quantum transparent (PQ / TU) supply series from NU8 height. |
+| `zcash-transparent-split` | Classic transparent (T) vs post-quantum transparent (PQ / TU) supply series from NU8 height. Resumes from a state file by default. |
 | `zcash-network-pulse` | Era-aware time series for lockbox, NSM, difficulty, and network solps. Concurrent RPC, cookie-file auth. |
 
 ## Prerequisites
@@ -37,7 +39,15 @@ Most tools expect a local Zebra instance. Check the cookie location. Fork and cu
 
 Ironwood (NU6.3) activates at height 3,428,143 (~2026-07-28). The node must be upgraded before that height.
 
-### Block fees
+## Fee path
+
+`zcash-block-fees` and `zcash-shielded-currents` prefer the explicit `fee` field returned by `getblock` verbosity 3 when present (full value balance, including PQ and ZIP 233). They fall back to the prevout formula otherwise. A missing prevout or unknown fee is excluded from the total and counted, not stored as zero.
+
+`--skip-fees` on currents stays on verbosity 2. Supply history should stay on low verbosity. Neither benefits from verbosity 3.
+
+On zebrad 7.0.0-rc.0, blocks 3503072–3504223 match at 296269451 zat with no missing prevouts. Block-fees dropped from 4.40s to 0.62s. Currents dropped from 2.36s to 0.56s. Over 8064 blocks, block-fees dropped from 33.09s to 3.81s with a zero fee delta.
+
+### Era-aware sampling (`zcash-block-fees`)
 
 `zcash-block-fees` supports `--era-aware`. When set, the sampling step is scaled by era so calendar density stays roughly even:
 
@@ -45,16 +55,7 @@ Ironwood (NU6.3) activates at height 3,428,143 (~2026-07-28). The node must be u
 - Blossom–NU7 (75 s) → base step
 - NU7+ (25 s) → coarser sampling
 
-Heights come from the shared `zcash-common` crate. Unknown fees are counted and reported, not silently zeroed.
-
-
-## Fee path
-
-`zcash-block-fees` and `zcash-shielded-currents` no longer fetch parent transactions to price inputs. Verbosity 3 returns `vin.prevout.value`. A missing prevout is excluded from the fee total and counted, not stored as zero.
-
-`--skip-fees` on currents stays on verbosity 2. Supply history should stay on low verbosity. Neither benefits from verbosity 3.
-
-On zebrad 7.0.0-rc.0, blocks 3503072–3504223 match at 296269451 zat with no missing prevouts. Block-fees dropped from 4.40s to 0.62s. Currents dropped from 2.36s to 0.56s. Over 8064 blocks, block-fees dropped from 33.09s to 3.81s with a zero fee delta.
+Heights and the scaling helper come from the shared `zcash-common` crate. Unknown fees are counted and reported, not silently zeroed.
 
 ## Transparent split (Classic T vs PQ / TU)
 
@@ -68,6 +69,7 @@ Post-NU8, PQ outputs live in dedicated `pqvout` / `pqvin` fields (not regular `v
 - Emits `close` dates (`MM/DD/YYYY`) from block time for dashboard use
 - Fetches blocks concurrently (`--concurrency`, default 16)
 - Writes a state file so later runs only scan new blocks
+- Rejects zero or invalid `--step` / `--concurrency` values
 
 ### First run (testnet)
 
@@ -133,6 +135,7 @@ cargo build --release
 ```bash
 cargo run -p zcash-shielded-currents --release -- --last 500
 cargo run -p zcash-block-fees --release -- --last 500 --quiet
+cargo run -p zcash-block-fees --release -- --era-aware --last 1000
 cargo run -p zcash-mempool-visualizer --release
 cargo run -p zcash-supply-history --release
 cargo run -p zcash-tx-fee --release
@@ -161,6 +164,7 @@ cargo run -p zcash-shielded-currents --release -- --fee-source legacy --last 500
 ```text
 shieldedCurrents/
 ├── Cargo.toml
+├── zcash-common/
 ├── zcash-block-fees/
 ├── zcash-mempool-visualizer/
 ├── zcash-network-pulse/
@@ -177,10 +181,10 @@ This is a Cargo workspace. Build or run one crate with `-p <name>`, or build the
 ```bash
 cargo check
 cargo fmt
-cargo test -p zcash-block-fees -p zcash-shielded-currents
+cargo test --workspace
 ```
 
-The fee tests cover the status-quo formula and the verbosity-3 conversion. They do not need a node. `--compare` is the live check.
+The fee tests cover the status-quo formula, the verbosity-3 conversion, and the explicit v7 `fee` field. They do not need a node. `--compare` is the live check.
 
 ## License
 
