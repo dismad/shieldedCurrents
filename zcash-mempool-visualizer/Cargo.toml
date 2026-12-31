@@ -14,3 +14,5 @@ tokio = { version = "1", features = ["full"] }
 reqwest = { version = "0.12", features = ["json"] }
 base64 = "0.22"
 arboard = "3.6.1"
+
+zcash-common = { path = "../zcash-common" }
