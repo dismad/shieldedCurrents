@@ -17,8 +17,8 @@ use std::time::{Duration, Instant};
 
 mod fee;
 
-const BLOSSOM_HEIGHT: u32 = 653_600;
-const NU7_HEIGHT: u32 = 3_543_405;
+const BLOSSOM_HEIGHT: u32 = Network::Mainnet.blossom_height();
+const NU7_HEIGHT: u32 = Network::Mainnet.nu7_height();
 
 #[derive(Parser, Debug)]
 #[command(author, version, about = "zcash-block-fees")]

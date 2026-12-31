@@ -12,3 +12,19 @@ impl Network {
         }
     }
 }
+
+impl Network {
+    pub const fn blossom_height(self) -> u32 {
+        match self {
+            Network::Mainnet => 653_600,
+            Network::Testnet => 0, // testnet has no Blossom equivalent in these tools
+        }
+    }
+
+    pub const fn nu7_height(self) -> u32 {
+        match self {
+            Network::Mainnet => 3_543_405,
+            Network::Testnet => 0,
+        }
+    }
+}
