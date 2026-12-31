@@ -1,3 +1,4 @@
+use zcash_common::Network;
 use anyhow::{bail, Context, Result};
 use base64::Engine;
 use clap::Parser;
@@ -6,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-const NU8_MAINNET: u64 = 3_685_000;
-const NU8_TESTNET: u64 = 4_726_000;
+const NU8_MAINNET: u64 = Network::Mainnet.nu8_height();
+const NU8_TESTNET: u64 = Network::Testnet.nu8_height();
 
 #[derive(Parser, Debug)]
 #[command(
