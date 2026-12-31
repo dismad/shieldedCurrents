@@ -28,7 +28,10 @@ struct Args {
     rpc_pass: Option<String>,
     #[arg(long)]
     cookie_file: Option<PathBuf>,
-    #[arg(long, default_value_t = 16)]
+    #[arg(
+        long, default_value_t = 16,
+        value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..)
+    )]
     concurrency: usize,
 }
 
@@ -441,4 +444,15 @@ async fn main() -> Result<()> {
 
     println!("Wrote NEWlockbox.json, NEWnsm.json, NEWdifficulty.json, NEWsolps.json");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_zero_for_step_and_concurrency() {
+        assert!(Args::try_parse_from(["bin", "--concurrency", "0"]).is_err(), "--concurrency");
+        assert!(Args::try_parse_from(["bin", "--concurrency", "1"]).is_ok(), "--concurrency");
+    }
 }

@@ -29,6 +29,8 @@ cargo build --release -p zcash-transparent-split
 NU8 heights are hardcoded: mainnet `3685000`, testnet `4726000`.  
 Use `--nu8-height` only to override (rare).
 
+Progress is saved to `transparent_split_state.json` (`--state`). Later runs resume after the saved height when `--from` is omitted. An explicit `--from` that overlaps or skips past saved state is rejected. Use separate `--state` and `--output` paths per network.
+
 ## Output
 
 JSON array of points:

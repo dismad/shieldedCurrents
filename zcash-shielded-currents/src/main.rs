@@ -23,15 +23,15 @@ enum FeeSource {
 #[derive(Parser, Debug)]
 #[command(author, version, about, arg_required_else_help = true)]
 struct Args {
-    #[arg(long, default_value_t = 3456)]
+    #[arg(long, default_value_t = 3456, value_parser = clap::value_parser!(u32).range(1..))]
     last: u32,
     #[arg(long)]
     diagnose: bool,
     #[arg(long, alias = "test-block")]
     block: Option<u32>,
-    #[arg(long)]
+    #[arg(long, help = "First height. Defaults to --last blocks before the end")]
     from: Option<u32>,
-    #[arg(long)]
+    #[arg(long, help = "Last height. Defaults to the chain tip")]
     to: Option<u32>,
     #[arg(long, default_value = "http://127.0.0.1:8232")]
     rpc: String,
@@ -39,7 +39,10 @@ struct Args {
     cookie_file: Option<String>,
     #[arg(long, default_value = "./results")]
     out: String,
-    #[arg(long, default_value_t = 32)]
+    #[arg(
+        long, default_value_t = 32,
+        value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..)
+    )]
     parallel: usize,
     #[arg(long, default_value_t = false)]
     skip_fees: bool,
@@ -52,7 +55,10 @@ struct Args {
     fee_source: FeeSource,
     #[arg(long, help = "Time legacy and verbosity-3 fee paths. Does not write reports.")]
     compare: bool,
-    #[arg(long, default_value_t = 480)]
+    #[arg(
+        long, default_value_t = 480,
+        value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..)
+    )]
     batch_size: usize,
     #[arg(long, default_value_t = false)]
     verbose: bool,
@@ -545,18 +551,14 @@ async fn main() -> Result<()> {
         println!("Completed in {:.2} seconds", elapsed.as_secs_f64());
         return Ok(());
     }
-    let (start, end) = if let (Some(f), Some(t)) = (args.from, args.to) {
-        if f > t {
-            anyhow::bail!("--from must be <= --to");
+    let end = match args.to {
+        Some(t) => t,
+        None => {
+            let info: Value = rpc.rpc("getblockchaininfo", serde_json::json!([])).await?;
+            info["blocks"].as_u64().context("no blocks field")? as u32
         }
-        (f, t)
-    } else {
-        let info: Value = rpc.rpc("getblockchaininfo", serde_json::json!([])).await?;
-        let tip: u32 = info["blocks"].as_u64().context("no blocks field")? as u32;
-        let end = tip;
-        let start = end.saturating_sub(args.last.saturating_sub(1));
-        (start, end)
     };
+    let (start, end) = resolve_range(args.from, end, args.last)?;
     println!(
         "Processing blocks {}–{} with max {} concurrent RPCs ",
         start, end, args.parallel
@@ -617,17 +619,20 @@ async fn main() -> Result<()> {
     println!("Completed in {:.2} seconds", elapsed.as_secs_f64());
     Ok(())
 }
+fn resolve_range(from: Option<u32>, end: u32, last: u32) -> Result<(u32, u32)> {
+    let start = from.unwrap_or_else(|| end.saturating_sub(last.saturating_sub(1)));
+    if start > end {
+        anyhow::bail!("--from ({}) must be <= end height ({})", start, end);
+    }
+    Ok((start, end))
+}
+
 async fn run_compare(rpc: Arc<Rpc>, args: &Args, start_time: Instant) -> Result<()> {
     let info: Value = rpc.rpc("getblockchaininfo", serde_json::json!([])).await?;
     let tip: u32 = info["blocks"].as_u64().context("no blocks field")? as u32;
-    let (start, end) = if let (Some(f), Some(t)) = (args.from, args.to) {
-        (f, t)
-    } else if let Some(height) = args.block {
-        (height, height)
-    } else {
-        let end = tip;
-        let start = end.saturating_sub(args.last.saturating_sub(1));
-        (start, end)
+    let (start, end) = match (args.from, args.to, args.block) {
+        (None, None, Some(height)) => (height, height),
+        (from, to, _) => resolve_range(from, to.unwrap_or(tip), args.last)?,
     };
     println!(
         "Compare blocks {}-{} . Legacy runs first, so verbosity 3 may see a warm cache.",
@@ -1279,6 +1284,24 @@ fn write_pool_currents(metrics: &[TxMetrics], out: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn range_resolution() {
+        assert_eq!(resolve_range(None, 1000, 100).unwrap(), (901, 1000));
+        assert_eq!(resolve_range(None, 50, 100).unwrap(), (0, 50));
+        assert_eq!(resolve_range(Some(500), 1000, 100).unwrap(), (500, 1000));
+        assert!(resolve_range(Some(1001), 1000, 100).is_err());
+    }
+
+    #[test]
+    fn rejects_zero_for_step_and_concurrency() {
+        assert!(Args::try_parse_from(["bin", "--last", "0"]).is_err(), "--last");
+        assert!(Args::try_parse_from(["bin", "--last", "1"]).is_ok(), "--last");
+        assert!(Args::try_parse_from(["bin", "--parallel", "0"]).is_err(), "--parallel");
+        assert!(Args::try_parse_from(["bin", "--parallel", "1"]).is_ok(), "--parallel");
+        assert!(Args::try_parse_from(["bin", "--batch-size", "0"]).is_err(), "--batch-size");
+        assert!(Args::try_parse_from(["bin", "--batch-size", "1"]).is_ok(), "--batch-size");
+    }
     fn make_test_tx(
         has_transparent_vout: bool,
         has_transparent_vin: bool,
