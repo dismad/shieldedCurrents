@@ -3270,6 +3270,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "zcash-common"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "zcash-mempool-visualizer"
 version = "0.1.0"
 dependencies = [

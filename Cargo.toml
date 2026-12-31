@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "zcash-common",
     "zcash-block-fees",
     "zcash-mempool-visualizer",
     "zcash-shielded-currents",
