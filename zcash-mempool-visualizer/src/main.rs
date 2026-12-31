@@ -1,4 +1,4 @@
-use zcash_common::{Amount, Network};
+use zcash_common::Amount;
 use anyhow::{Context, Result};
 use clap::Parser;
 use crossterm::{
