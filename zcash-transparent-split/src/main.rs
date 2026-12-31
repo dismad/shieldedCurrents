@@ -1,4 +1,4 @@
-use zcash_common::Network;
+use zcash_common::{Amount, Network};
 use anyhow::{bail, Context, Result};
 use base64::Engine;
 use clap::Parser;
@@ -185,7 +185,7 @@ fn extract_zat(item: &serde_json::Value) -> i64 {
         return z;
     }
     if let Some(val) = item.get("value").and_then(|v| v.as_f64()) {
-        return (val * 100_000_000.0).round() as i64;
+        return Amount::from_zec(val).0;
     }
     0
 }
@@ -271,7 +271,7 @@ async fn fetch_transparent_total(
                 .or_else(|| {
                     p.get("chainValueZat")
                         .and_then(|v| v.as_i64())
-                        .map(|z| z as f64 / 100_000_000.0)
+                        .map(|z| Amount(z).to_zec())
                 })
         })
         .unwrap_or(0.0);
@@ -391,8 +391,8 @@ async fn main() -> Result<()> {
 
             if (height - from) % step == 0 || height == to {
                 let transparent_total = fetch_transparent_total(&client, &args.rpc_url, height).await?;
-                let pq_created = pq_created_zat as f64 / 100_000_000.0;
-                let pq_spent = pq_spent_zat as f64 / 100_000_000.0;
+                let pq_created = Amount(pq_created_zat).to_zec();
+                let pq_spent = Amount(pq_spent_zat).to_zec();
                 let pq_net = (pq_created - pq_spent).max(0.0);
                 let classic = (transparent_total - pq_net).max(0.0);
 
