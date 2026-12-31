@@ -46,7 +46,16 @@ pub fn pool_parts(tx: &Value) -> (i64, i64, i64, i64, i64, i64) {
         .as_object()
         .and_then(|o| o["valueBalanceZat"].as_i64())
         .unwrap_or(0);
-    (vout_sum, vpub_old, vpub_new, sapling, orchard, ironwood)
+    let pq_net = tx["pqvout"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|v| v["valueZat"].as_i64()).sum::<i64>())
+        .unwrap_or(0)
+        - tx["pqvin"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|v| v["valueZat"].as_i64()).sum::<i64>())
+            .unwrap_or(0);
+
+    (vout_sum, vpub_old, vpub_new, sapling, orchard, ironwood + pq_net)
 }
 
 /// Status quo. A missing parent value contributes 0 and increments the miss count.
