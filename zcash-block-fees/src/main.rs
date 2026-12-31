@@ -132,6 +132,7 @@ fn main() -> Result<()> {
     let total_txs: u32 = stats.iter().map(|s| s.tx_count).sum();
     print_summary(stats.len(), total_zats, total_txs, elapsed, args.tx_count);
     println!("Fee source: {:?} (prevout requires zebrad >= 7.0.0-rc.0)", args.fee_source);
+    println!("Blocks with unknown fees: {}", stats.iter().filter(|s| s.fallback_misses > 0).count());
     let total_fallbacks: usize = stats.iter().map(|s| s.fallback_misses).sum();
     let label = match args.fee_source {
         FeeSource::Legacy => "Unresolved inputs",
