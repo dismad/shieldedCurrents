@@ -1,3 +1,4 @@
+use zcash_common::{Amount, Network};
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use clap::Parser;
@@ -548,7 +549,7 @@ fn build_entries(stats: &[BlockStats], date_format: &str, include_tx_count: bool
         } else {
             "unknown".to_string()
         };
-        let fees = s.total_fee_zats as f64 / 1e8;
+        let fees = Amount(s.total_fee_zats).to_zec();
         let (miner_fees, nsm_contribution) = if b >= NU7_HEIGHT {
             (Some(fees * 0.4), Some(fees * 0.6))
         } else {
@@ -597,7 +598,7 @@ fn graph_points(stats: &[BlockStats]) -> Vec<(u32, f64)> {
     stats
         .iter()
         .step_by(step)
-        .map(|s| (s.height, s.total_fee_zats as f64 / 1e8))
+        .map(|s| (s.height, Amount(s.total_fee_zats).to_zec()))
         .collect()
 }
 
@@ -660,7 +661,7 @@ fn print_summary(
     println!(
         "Total fees : {} Zats ({:.4} ZEC)",
         total_zats,
-        total_zats as f64 / 1e8
+        Amount(total_zats).to_zec()
     );
     println!("Time : {:.2}s", elapsed);
     println!(
