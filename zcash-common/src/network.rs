@@ -5,7 +5,7 @@ pub enum Network {
 }
 
 impl Network {
-    pub fn nu8_height(self) -> u64 {
+    pub const fn nu8_height(self) -> u64 {
         match self {
             Network::Mainnet => 3_685_000,
             Network::Testnet => 4_726_000,
