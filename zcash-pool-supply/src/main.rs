@@ -1,3 +1,4 @@
+use zcash_common::{Amount, Network};
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Utc};
 use clap::Parser;
@@ -250,7 +251,7 @@ async fn main() -> Result<()> {
                     p.get("id").and_then(|id| id.as_str()) == Some(p_name.as_str())
                 }) {
                     let zat = pobj.get("chainValueZat").and_then(|v| v.as_i64()).unwrap_or(0);
-                    let supply = zat as f64 / 100_000_000.0;
+                    let supply = Amount(zat).to_zec();
                     pool_data
                         .entry(p_name.clone())
                         .or_default()
