@@ -30,7 +30,7 @@ struct Args {
     #[arg(long)]
     cookie_file: Option<PathBuf>,
     #[arg(
-        long, default_value_t = 16,
+        long, default_value_t = 32,
         value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..)
     )]
     concurrency: usize,

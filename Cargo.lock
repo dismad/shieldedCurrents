@@ -3267,6 +3267,7 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "zcash-common",
 ]
 
 [[package]]
@@ -3292,6 +3293,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "zcash-common",
 ]
 
 [[package]]
@@ -3306,6 +3308,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "zcash-common",
 ]
 
 [[package]]
@@ -3322,6 +3325,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "zcash-common",
 ]
 
 [[package]]
@@ -3336,6 +3340,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "zcash-common",
 ]
 
 [[package]]
@@ -3366,6 +3371,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "zcash-common",
 ]
 
 [[package]]
@@ -3382,6 +3388,7 @@ dependencies = [
  "reqwest 0.12.28",
  "serde_json",
  "tokio",
+ "zcash-common",
 ]
 
 [[package]]
