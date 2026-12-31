@@ -1,3 +1,4 @@
+use zcash_common::{Amount, Network};
 use anyhow::{Context, Result};
 use clap::Parser;
 use crossterm::{
@@ -733,10 +734,10 @@ async fn fetch_and_classify_mempool(
     for tx in txs {
         let (pool_type, is_coinbase, t_zat, s_zat, o_zat, i_zat) = detect_pools(&tx);
 
-        let transparent_value = t_zat as f64 / 100_000_000.0;
-        let sapling_value = s_zat as f64 / 100_000_000.0;
-        let orchard_value = o_zat as f64 / 100_000_000.0;
-        let ironwood_value = i_zat as f64 / 100_000_000.0;
+        let transparent_value = Amount(t_zat).to_zec();
+        let sapling_value = Amount(s_zat).to_zec();
+        let orchard_value = Amount(o_zat).to_zec();
+        let ironwood_value = Amount(i_zat).to_zec();
 
         // Improved Ironwood-aware flow classification
         let flow_type = if is_coinbase {
@@ -797,7 +798,7 @@ async fn fetch_and_classify_mempool(
         let vsize = entry["vsize"].as_u64().unwrap_or(tx.vsize.unwrap_or(1));
         let fee_zec = entry["fee"].as_f64().unwrap_or(0.0);
         total_fee_zec += fee_zec;
-        let fee_zat = (fee_zec * 100_000_000.0) as u64;
+        let fee_zat = Amount::from_zec(fee_zec).0 as u64;
         let fee_rate = if vsize > 0 {
             fee_zat as f64 / vsize as f64
         } else {
