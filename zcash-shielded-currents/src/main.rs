@@ -104,6 +104,10 @@ struct RawTx {
     orchard: Option<ShieldedPool>,
     #[serde(default)]
     ironwood: Option<ShieldedPool>,
+    #[serde(default)]
+    pqvin: Option<Vec<serde_json::Value>>,
+    #[serde(default)]
+    pqvout: Option<Vec<serde_json::Value>>,
     #[serde(rename = "valueBalanceZat", default)]
     value_balance_zat: Option<i64>,
     /// Present on v7 coinbase transactions (ZIP 248). Empty vin; data lives here.
@@ -277,6 +281,11 @@ fn detect_pools_and_values(
         .map_or(false, |a| !a.is_empty())
     {
         pools.push("Ironwood");
+    }
+    if tx.pqvin.as_ref().map_or(false, |v| !v.is_empty())
+        || tx.pqvout.as_ref().map_or(false, |v| !v.is_empty())
+    {
+        pools.push("PQ");
     }
     let pool_type = if is_cb {
         "Coinbase".to_string()
@@ -1376,6 +1385,8 @@ mod tests {
                 None
             },
             coinbase: None,
+            pqvin: None,
+            pqvout: None,
         }
     }
     #[test]
