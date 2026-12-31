@@ -34,7 +34,7 @@ struct Args {
     step: u32,
     #[arg(
         long,
-        help = "Scale --step by era so time density stays even: pre-Blossom 2x coarser, NU7+ 3x denser"
+        help = "Scale --step by era so time density stays even: pre-Blossom 2x denser, NU7+ 3x coarser"
     )]
     era_aware: bool,
     #[arg(short, long)]
@@ -194,7 +194,10 @@ fn determine_blocks(args: &Args, tip: u32) -> Result<Vec<u32>> {
         } else {
             args.step
         };
-        h = h.saturating_add(step);
+        match h.checked_add(step) {
+            Some(next) => h = next,
+            None => break,
+        }
     }
     Ok(v)
 }
@@ -202,11 +205,11 @@ fn determine_blocks(args: &Args, tip: u32) -> Result<Vec<u32>> {
 fn era_step(height: u32, base: u32) -> u32 {
     // base is the Blossom-era (75s) step. Scale so time density stays similar.
     if height < BLOSSOM_HEIGHT {
-        base.saturating_mul(2).max(1) // 150s blocks
+        (base / 2).max(1) // 150s blocks
     } else if height < NU7_HEIGHT {
         base.max(1) // 75s blocks
     } else {
-        (base / 3).max(1) // 25s blocks
+        base.saturating_mul(3).max(1) // 25s blocks
     }
 }
 
@@ -682,6 +685,23 @@ mod tests {
             fallback_misses: 0,
             tx_count: 1,
         }
+    }
+
+    #[test]
+    fn era_step_keeps_calendar_density() {
+        let base = 120;
+        assert_eq!(era_step(BLOSSOM_HEIGHT - 1, base) * 150, base * 75);
+        assert_eq!(era_step(BLOSSOM_HEIGHT, base) * 75, base * 75);
+        assert_eq!(era_step(NU7_HEIGHT - 1, base) * 75, base * 75);
+        assert_eq!(era_step(NU7_HEIGHT, base) * 25, base * 75);
+        assert_eq!(era_step(0, 1), 1);
+    }
+
+    #[test]
+    fn determine_blocks_stops_at_u32_max() {
+        let to = u32::MAX.to_string();
+        let args = Args::try_parse_from(["fees", "--from", &to, "--to", &to]).unwrap();
+        assert_eq!(determine_blocks(&args, 0).unwrap(), vec![u32::MAX]);
     }
 
     #[test]
