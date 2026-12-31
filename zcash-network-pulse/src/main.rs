@@ -1,3 +1,4 @@
+use zcash_common::{Amount, Network};
 use anyhow::{Context, Result};
 use chrono::{TimeZone, Utc};
 use clap::Parser;
@@ -11,9 +12,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
-const BLOSSOM: u64 = 653_600;
+const BLOSSOM: u64 = Network::Mainnet.blossom_height() as u64;
 const NU6: u64 = 2_726_400;
-const NU7: u64 = 3_543_405;
+const NU7: u64 = Network::Mainnet.nu7_height() as u64;
 
 const COINHOLDERS: &str = "t3ev37Q2uL1sfTsiJQJiWJoFzQpDhmnUwYo";
 
@@ -232,7 +233,7 @@ async fn build_coinholders_cumulative(
                 if let Some(addrs) = v["scriptPubKey"]["addresses"].as_array() {
                     if addrs.iter().any(|a| a.as_str() == Some(COINHOLDERS)) {
                         let zat = v["valueZat"].as_i64().unwrap_or_else(|| {
-                            (v["value"].as_f64().unwrap_or(0.0) * 1e8) as i64
+                            Amount::from_zec(v["value"].as_f64().unwrap_or(0.0)).0
                         });
                         delta += zat;
                     }
@@ -269,7 +270,7 @@ async fn build_coinholders_cumulative(
                     if let Some(addrs) = vout["scriptPubKey"]["addresses"].as_array() {
                         if addrs.iter().any(|a| a.as_str() == Some(COINHOLDERS)) {
                             let zat = vout["valueZat"].as_i64().unwrap_or_else(|| {
-                                (vout["value"].as_f64().unwrap_or(0.0) * 1e8) as i64
+                                Amount::from_zec(vout["value"].as_f64().unwrap_or(0.0)).0
                             });
                             delta -= zat;
                         }
@@ -285,7 +286,7 @@ async fn build_coinholders_cumulative(
     let mut cumulative = BTreeMap::new();
     for (h, d) in by_height {
         running += d;
-        cumulative.insert(h, running as f64 / 1e8);
+        cumulative.insert(h, Amount(running).to_zec());
     }
     Ok(cumulative)
 }
