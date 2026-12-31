@@ -98,6 +98,39 @@ pub fn prevout_fee_zats(tx: &Value) -> Option<i64> {
     ))
 }
 
+/// NU8-aware fee. Prefers the explicit `fee` field from getblock verbosity 3\
+
+/// (full value balance including PQ / ZIP 233). Falls back to prevout formula\
+
+/// for pre-NU8 transactions.\
+
+
+
+/// NU8-aware fee. Prefers the explicit `fee` field from getblock verbosity 3
+
+/// (full value balance including PQ / ZIP 233). Falls back to prevout formula
+
+/// for pre-NU8 transactions.
+
+pub fn fee_zats(tx: &Value) -> Option<i64> {
+
+    if is_coinbase(tx) {
+
+        return Some(0);
+
+    }
+
+    if let Some(fee) = tx.get("fee").and_then(|v| v.as_f64()) {
+
+        return Some(zec_to_zat(fee));
+
+    }
+
+    prevout_fee_zats(tx)
+
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
