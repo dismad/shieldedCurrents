@@ -146,15 +146,16 @@ fn main() -> Result<()> {
         }
     }
     if let Some(path) = args.output {
-        write_pretty_json(&path, &blocks, &stats, &args.date_format, args.tx_count)?;
+        write_pretty_json(&path, &stats, &args.date_format, args.tx_count)?;
     }
     if let Some(path) = args.graph {
-        generate_graph(&blocks, &stats, &path, args.graph_width, args.graph_height)?;
+        generate_graph(&stats, &path, args.graph_width, args.graph_height)?;
     }
     Ok(())
 }
 
 struct BlockStats {
+    height: u32,
     total_fee_zats: i64,
     timestamp: i64,
     fallback_misses: usize,
@@ -310,6 +311,7 @@ fn process_blocks_safe(
                     }
                     (
                         Some(BlockStats {
+                            height,
                             total_fee_zats: total,
                             timestamp,
                             fallback_misses: fallbacks,
@@ -532,16 +534,10 @@ fn rpc_call(
     Ok(resp["result"].clone())
 }
 
-fn write_pretty_json(
-    path: &PathBuf,
-    blocks: &[u32],
-    stats: &[BlockStats],
-    date_format: &str,
-    include_tx_count: bool,
-) -> Result<()> {
+fn build_entries(stats: &[BlockStats], date_format: &str, include_tx_count: bool) -> Vec<BlockEntry> {
     let mut data = vec![];
-    for (i, &b) in blocks.iter().enumerate() {
-        let s = &stats[i];
+    for s in stats {
+        let b = s.height;
         let date_str = if s.timestamp != 0 {
             DateTime::<Utc>::from_timestamp(s.timestamp, 0)
                 .map(|dt| dt.format(date_format).to_string())
@@ -568,6 +564,16 @@ fn write_pretty_json(
             },
         });
     }
+    data
+}
+
+fn write_pretty_json(
+    path: &PathBuf,
+    stats: &[BlockStats],
+    date_format: &str,
+    include_tx_count: bool,
+) -> Result<()> {
+    let data = build_entries(stats, date_format, include_tx_count);
     let pretty = serde_json::to_string_pretty(&data)?;
     fs::write(path, pretty)?;
     println!(
@@ -578,25 +584,29 @@ fn write_pretty_json(
     Ok(())
 }
 
+fn graph_points(stats: &[BlockStats]) -> Vec<(u32, f64)> {
+    let max_points = 2000;
+    let step = if stats.len() > max_points {
+        stats.len() / max_points
+    } else {
+        1
+    };
+    stats
+        .iter()
+        .step_by(step)
+        .map(|s| (s.height, s.total_fee_zats as f64 / 1e8))
+        .collect()
+}
+
 fn generate_graph(
-    blocks: &[u32],
     stats: &[BlockStats],
     path: &PathBuf,
     width: u32,
     height: u32,
 ) -> Result<()> {
-    let max_points = 2000;
-    let step = if blocks.len() > max_points {
-        blocks.len() / max_points
-    } else {
-        1
-    };
-    let points: Vec<(u32, f64)> = blocks
-        .iter()
-        .step_by(step)
-        .zip(stats.iter().step_by(step))
-        .map(|(&b, s)| (b, s.total_fee_zats as f64 / 1e8))
-        .collect();
+    let points = graph_points(stats);
+    let first = stats.first().map_or(0, |s| s.height);
+    let last = stats.last().map_or(0, |s| s.height);
     let root = SVGBackend::new(path.to_str().unwrap(), (width, height)).into_drawing_area();
     root.fill(&WHITE)?;
     let max_fee = points
@@ -610,7 +620,7 @@ fn generate_graph(
         .x_label_area_size(40)
         .y_label_area_size(60)
         .build_cartesian_2d(
-            *blocks.first().unwrap_or(&0)..*blocks.last().unwrap_or(&0),
+            first..last,
             0.0..(max_fee * 1.1),
         )?;
     chart
@@ -658,4 +668,36 @@ fn print_summary(
             0.0
         }
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stat(height: u32, total_fee_zats: i64) -> BlockStats {
+        BlockStats {
+            height,
+            total_fee_zats,
+            timestamp: 1_700_000_000,
+            fallback_misses: 0,
+            tx_count: 1,
+        }
+    }
+
+    #[test]
+    fn entries_keep_their_height_after_a_gap() {
+        let stats = [stat(NU7_HEIGHT - 2, 100), stat(NU7_HEIGHT, 200)];
+        let entries = build_entries(&stats, "%m/%d/%Y", true);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].block, NU7_HEIGHT - 2);
+        assert!(entries[0].nsm_contribution.is_none());
+        assert_eq!(entries[1].block, NU7_HEIGHT);
+        assert!(entries[1].nsm_contribution.is_some());
+    }
+
+    #[test]
+    fn graph_points_keep_their_height_after_a_gap() {
+        let stats = [stat(10, 100_000_000), stat(12, 200_000_000)];
+        assert_eq!(graph_points(&stats), vec![(10, 1.0), (12, 2.0)]);
+    }
 }
