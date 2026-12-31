@@ -42,7 +42,7 @@ struct Args {
     nu8_height: Option<u64>,
 
     /// Emit a series point every N blocks
-    #[arg(long, default_value_t = 100)]
+    #[arg(long, default_value_t = 100, value_parser = clap::value_parser!(u64).range(1..))]
     step: u64,
 
     /// Output JSON path
@@ -54,11 +54,14 @@ struct Args {
     state: String,
 
     /// Verbosity for getblock
-    #[arg(long, default_value_t = 2)]
+    #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u8).range(2..=3))]
     verbosity: u8,
 
     /// Concurrent getblock requests
-    #[arg(long, default_value_t = 16)]
+    #[arg(
+        long, default_value_t = 16,
+        value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..)
+    )]
     concurrency: usize,
 }
 
@@ -323,7 +326,7 @@ async fn main() -> Result<()> {
 
     let from = resolve_start(args.from, state.last_height, nu8_height)?;
     let to = if args.to == 0 { tip } else { args.to.min(tip) };
-    let step = args.step.max(1);
+    let step = args.step;
 
     if from > to {
         println!("Already up to date at height {}", state.last_height);
@@ -353,7 +356,7 @@ async fn main() -> Result<()> {
         .filter(|&h| nu8_height == 0 || h >= nu8_height)
         .collect();
 
-    let concurrency = args.concurrency.max(1);
+    let concurrency = args.concurrency;
     for chunk in heights.chunks(concurrency) {
         let futs = chunk.iter().map(|&height| {
             let client = client.clone();
@@ -448,6 +451,14 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_zero_for_step_and_concurrency() {
+        assert!(Args::try_parse_from(["bin", "--step", "0"]).is_err(), "--step");
+        assert!(Args::try_parse_from(["bin", "--step", "1"]).is_ok(), "--step");
+        assert!(Args::try_parse_from(["bin", "--concurrency", "0"]).is_err(), "--concurrency");
+        assert!(Args::try_parse_from(["bin", "--concurrency", "1"]).is_ok(), "--concurrency");
+    }
 
     const NU8: u64 = NU8_MAINNET;
 

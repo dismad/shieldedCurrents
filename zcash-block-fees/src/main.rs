@@ -24,13 +24,13 @@ const NU7_HEIGHT: u32 = 3_543_405;
 struct Args {
     #[arg(long)]
     block: Option<u32>,
-    #[arg(long)]
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
     last: Option<u32>,
     #[arg(long)]
     from: Option<u32>,
     #[arg(long, help = "End height or 'tip' for current blockchain tip")]
     to: Option<String>,
-    #[arg(long, default_value_t = 1)]
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
     step: u32,
     #[arg(
         long,
@@ -676,6 +676,14 @@ fn print_summary(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_zero_for_step_and_concurrency() {
+        assert!(Args::try_parse_from(["bin", "--step", "0"]).is_err(), "--step");
+        assert!(Args::try_parse_from(["bin", "--step", "1"]).is_ok(), "--step");
+        assert!(Args::try_parse_from(["bin", "--last", "0"]).is_err(), "--last");
+        assert!(Args::try_parse_from(["bin", "--last", "1"]).is_ok(), "--last");
+    }
 
     fn stat(height: u32, total_fee_zats: i64) -> BlockStats {
         BlockStats {

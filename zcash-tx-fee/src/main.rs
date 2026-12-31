@@ -35,7 +35,10 @@ struct Args {
     #[arg(long, value_name = "FILE")]
     cookie_file: Option<std::path::PathBuf>,
     /// Max concurrent RPC calls
-    #[arg(long, default_value_t = 24)]
+    #[arg(
+        long, default_value_t = 24,
+        value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..)
+    )]
     concurrency: usize,
     /// Save results to CSV
     #[arg(short, long)]
@@ -356,4 +359,15 @@ async fn calculate_fee(
 ) -> Result<i64> {
     let cache: DashMap<String, Value> = DashMap::new();
     calculate_fee_with_cache(client, url, user, pass, txid, &cache).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_zero_for_step_and_concurrency() {
+        assert!(Args::try_parse_from(["bin", "--concurrency", "0"]).is_err(), "--concurrency");
+        assert!(Args::try_parse_from(["bin", "--concurrency", "1"]).is_ok(), "--concurrency");
+    }
 }

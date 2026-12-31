@@ -35,7 +35,10 @@ struct Args {
     interval: u64,
     #[arg(short = 't', long, default_value_t = 5)]
     tx_interval: u64,
-    #[arg(long, default_value_t = 50)]
+    #[arg(
+        long, default_value_t = 50,
+        value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..)
+    )]
     batch_size: usize,
 }
 
@@ -875,4 +878,15 @@ fn detect_pools(tx: &RawTx) -> (String, bool, i64, i64, i64, i64) {
         .unwrap_or(0);
 
     (pool_type, is_coinbase, t_zat, s_zat, o_zat, i_zat)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_zero_for_step_and_concurrency() {
+        assert!(Args::try_parse_from(["bin", "--batch-size", "0"]).is_err(), "--batch-size");
+        assert!(Args::try_parse_from(["bin", "--batch-size", "1"]).is_ok(), "--batch-size");
+    }
 }

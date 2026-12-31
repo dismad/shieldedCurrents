@@ -29,15 +29,24 @@ struct Args {
     start: u64,
 
     /// Step size (blocks between samples)
-    #[arg(long, default_value_t = 300)]
+    #[arg(
+        long, default_value_t = 300,
+        value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..)
+    )]
     step: usize,
 
     /// Max parallel batches (96 + batch-size 7 = your fastest stable combo)
-    #[arg(long, default_value_t = 96)]
+    #[arg(
+        long, default_value_t = 96,
+        value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..)
+    )]
     parallel: usize,
 
     /// Number of getblock calls per HTTP request (7 is the sweet spot for Zebra)
-    #[arg(long, default_value_t = 7)]
+    #[arg(
+        long, default_value_t = 7,
+        value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..)
+    )]
     batch_size: usize,
 
     /// Output file
@@ -312,4 +321,19 @@ async fn main() -> Result<(), Box<dyn Error>> {
     );
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_zero_for_step_and_concurrency() {
+        assert!(Args::try_parse_from(["bin", "--step", "0"]).is_err(), "--step");
+        assert!(Args::try_parse_from(["bin", "--step", "1"]).is_ok(), "--step");
+        assert!(Args::try_parse_from(["bin", "--parallel", "0"]).is_err(), "--parallel");
+        assert!(Args::try_parse_from(["bin", "--parallel", "1"]).is_ok(), "--parallel");
+        assert!(Args::try_parse_from(["bin", "--batch-size", "0"]).is_err(), "--batch-size");
+        assert!(Args::try_parse_from(["bin", "--batch-size", "1"]).is_ok(), "--batch-size");
+    }
 }

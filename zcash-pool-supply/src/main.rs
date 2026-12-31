@@ -30,7 +30,7 @@ struct Args {
     #[arg(long, default_value = "interval")]
     mode: String,
 
-    #[arg(long, default_value_t = 1)]
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
     block_interval: u32,
 
     #[arg(long)]
@@ -45,7 +45,10 @@ struct Args {
     #[arg(long, default_value = ".")]
     output_dir: PathBuf,
 
-    #[arg(long, default_value_t = 64)]
+    #[arg(
+        long, default_value_t = 64,
+        value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..)
+    )]
     concurrency: usize,
 }
 
@@ -367,5 +370,18 @@ fn get_pool_start(
         "sapling" => sapling.unwrap_or(280_000),
         "sprout" => 0,
         _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_zero_for_step_and_concurrency() {
+        assert!(Args::try_parse_from(["bin", "--block-interval", "0"]).is_err(), "--block-interval");
+        assert!(Args::try_parse_from(["bin", "--block-interval", "1"]).is_ok(), "--block-interval");
+        assert!(Args::try_parse_from(["bin", "--concurrency", "0"]).is_err(), "--concurrency");
+        assert!(Args::try_parse_from(["bin", "--concurrency", "1"]).is_ok(), "--concurrency");
     }
 }
