@@ -427,7 +427,7 @@ async fn process_block(
                         let (fee_zat, fee_known) = if !calculate_fees || is_cb {
                             (0, true)
                         } else if fee_source == FeeSource::Prevout {
-                            match fee::prevout_fee_zats(tx_json) {
+                            match fee::fee_zats(tx_json).or_else(|| fee::prevout_fee_zats(tx_json)) {
                                 Some(fee) => (fee, true),
                                 None => (0, false),
                             }
