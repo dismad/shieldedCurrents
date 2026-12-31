@@ -1,3 +1,4 @@
+use zcash_common::{Amount, Network};
 use anyhow::{Context, Result};
 use clap::Parser;
 use dashmap::DashMap;
@@ -73,7 +74,7 @@ async fn main() -> Result<()> {
         println!(
             "Total fee : {} Zats ({:.4} ZEC)",
             stats.total_fee,
-            stats.total_fee as f64 / 1e8
+            Amount(stats.total_fee).to_zec()
         );
         if stats.processed > 0 {
             println!(
@@ -162,7 +163,7 @@ async fn process_file(
             stats.processed += 1;
             stats.total_fee += fee;
             if let Some(wtr) = &mut csv_writer {
-                wtr.write_record([&txid, &fee.to_string(), &format!("{:.8}", fee as f64 / 1e8)])
+                wtr.write_record([&txid, &fee.to_string(), &format!("{:.8}", Amount(fee).to_zec())])
                     .unwrap();
             }
         } else if let Some(e) = err_msg {
@@ -197,7 +198,7 @@ fn print_fee(txid: &str, fee_zats: i64) {
         "{} {:>12} Zats ({:.8} ZEC)",
         short,
         fee_zats,
-        fee_zats as f64 / 1e8
+        Amount(fee_zats).to_zec()
     );
 }
 
